@@ -254,12 +254,17 @@ def write(path, obj):
             time.sleep(0.1)
 
 
-def follow_parent():
-    while os.read(0, 1024):
-        pass
+def follow_parent(pid):
     if os.name == "nt":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(os.getpid())])
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = ctypes.c_void_p
+        k.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        k.WaitForSingleObject(k.OpenProcess(0x100000, False, pid), 0xFFFFFFFF)
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(os.getpid())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
+        while os.read(0, 1024):
+            pass
         os.killpg(0, 9)
 
 
@@ -297,5 +302,5 @@ def main(folder, workers):
 
 
 if __name__ == "__main__":
-    threading.Thread(target=follow_parent, daemon=True).start()
+    threading.Thread(target=follow_parent, args=(int(sys.argv[3]),), daemon=True).start()
     main(sys.argv[1], int(sys.argv[2]))

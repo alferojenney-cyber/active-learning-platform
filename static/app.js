@@ -101,7 +101,8 @@ async function pageNew(ds) {
       ${num("n_start", "起始标注数", 20, 'type="number"')}${num("batch", "每轮标注数", 10, 'type="number"')}${num("n_max", "最多标注数", 150, 'type="number"')}
       ${num("test_ratio", "测试集比例", 0.2, 'type="number" step="0.05"')}${num("repeats", "重复次数", 10, 'type="number"')}${sel("split", "测试集划分", ["每次重划", "固定"])}${num("seed", "随机种子", 0, 'type="number"')}</div></div>
     <div class="row-form"><div class="t">光谱处理</div><div class="nums">${sel("pre", "散射校正", ["无", "SNV"])}${sel("scale", "缩放", ["中心化", "标准化"])}${num("pca", "主成分数", 20, 'type="number"')}${num("semi_keep", "自动标签保留比例", 0.5, 'type="number" step="0.1"')}${num("workers", window.LOCAL ? "同时使用的 CPU 核数" : "同时计算的线程数", Math.max(1, Math.min(OPT.cpu - (window.LOCAL ? 2 : 0), window.LOCAL ? 64 : 6)), 'type="number"')}</div></div>
-    <div class="card-footer d-flex align-items-center gap-3"><button class="btn btn-primary" id="go">开始运行</button><span class="note" id="plan"></span></div></div>`;
+    <div class="card-footer d-flex align-items-center gap-3"><button class="btn btn-primary" id="go">开始运行</button><span class="note" id="plan"></span></div></div>
+    ${window.LOCAL ? "" : `<div class="note mt-3">计算在这台电脑的浏览器里进行。组数很多时可以改用<a href="#local">本地版</a>，速度约快 3 到 4 倍。</div>`}`;
   const cur = () => list.find(d => d.id === $("#ds").value);
   const fillTask = () => {
     const t = $("#task").value, d = DEF[t];
@@ -319,6 +320,21 @@ function pageHelp() {
   <h2 class="sec mt-2">开源来源</h2><p class="mb-0">界面使用 Tabler（MIT 许可），图表使用 Apache ECharts（Apache-2.0 许可），典型聚类、不确定性分数、投票熵和流式预算控制使用 scikit-activeml（BSD-3-Clause 许可），模型使用 scikit-learn（BSD-3-Clause 许可）。</p></div>`;
 }
 
+function pageLocal() {
+  main.innerHTML = head("本地版") + `<div class="card card-body">
+  <p>本地版和网页版的功能、界面完全一样，区别是用电脑上安装的 Python 计算，不经过浏览器，同样的实验快 3 到 4 倍，并且能用上电脑的全部 CPU 核。适合组数很多、重复次数多的大实验。数据和计算都在本机，不会上传。</p>
+  <div class="mb-3"><a class="btn btn-primary" href="download/al-platform-local.zip" download="主动学习实验平台_本地版.zip"><i class="ti ti-download me-1"></i>下载本地版（Windows）</a></div>
+  <h2 class="sec">使用步骤</h2>
+  <ol>
+    <li>电脑需要安装 Python 3.10 或更高版本。没有的话到 <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a> 下载安装，安装时勾选 Add Python to PATH。</li>
+    <li>把下载的压缩包解压到任意文件夹，路径里最好没有空格。</li>
+    <li>双击文件夹里的“启动平台.bat”。第一次启动会自动安装所需组件，需要联网，大约几分钟；以后启动不需要联网。</li>
+    <li>浏览器会自动打开平台，用法和网页版一样。黑色窗口不要关，关掉它平台就停止。</li>
+  </ol>
+  <h2 class="sec">注意</h2>
+  <p class="mb-0">本地版的数据和结果保存在解压的文件夹里，和网页版互不相通，在本地版里要重新导入数据。网页版做的实验需要的话可以先导出 Excel。</p></div>`;
+}
+
 async function route() {
   clearTimeout(timer);
   charts.forEach(c => c.dispose()); charts = [];
@@ -326,9 +342,10 @@ async function route() {
   $$("#nav .nav-link").forEach(a => a.classList.toggle("active", a.hash === "#" + (p === "run" ? "runs" : p)));
   try {
     OPT ??= await api("/api/options");
-    await ({data: pageData, new: () => pageNew(id), runs: pageRuns, run: () => pageRun(id), help: pageHelp}[p] || pageData)();
+    await ({data: pageData, new: () => pageNew(id), runs: pageRuns, run: () => pageRun(id), help: pageHelp, local: pageLocal}[p] || pageData)();
   } catch (e) { toast(e.message); }
 }
+if (window.LOCAL) $("#nav-local").remove();
 addEventListener("hashchange", route);
 addEventListener("resize", () => charts.forEach(c => c.resize()));
 route();

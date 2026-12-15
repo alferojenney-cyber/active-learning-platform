@@ -5,7 +5,7 @@
 
 网页版：直接打开 https://alferojenney-cyber.github.io/active-learning-platform/ 。计算在自己电脑的浏览器里进行，数据不会上传。第一次打开要下载约 40 MB 的计算环境，之后会缓存。建议用新版 Chrome 或 Edge。数据和实验结果保存在这个浏览器里，清除浏览器数据会一并删除，重要结果请导出 Excel。实验运行时不要关闭或刷新页面。
 
-本地版：适合大量计算，速度比网页版快。
+本地版：适合大量计算，速度约为网页版的 3 到 4 倍。在网页版右上角“本地版”页下载压缩包，解压到任意文件夹。本地版的数据和结果保存在这个文件夹里，和网页版互不相通。
 
 1. 电脑需要安装 Python 3.10 或更高版本，下载地址 https://www.python.org/downloads/ ，安装时勾选 Add Python to PATH。
 2. 双击“启动平台.bat”。第一次启动会自动安装所需组件，需要联网，大约几分钟；以后启动不需要联网。
@@ -54,7 +54,8 @@
 3. strategies.py：起始选样、全部采样策略、池式和流式两种场景。
 4. engine.py：划分数据、半监督、重复实验。
 5. analysis.py：统计比较和导出 Excel。
-6. server.py：网页服务。templates 和 static 为网页界面。
+6. service.py：网页版和本地版共用的功能接口。
+7. server.py：本地版的网页服务。index.html 和 static 为网页界面。
 
 不用网页时，也可以在其他 Python 程序里直接调用 strategies.py 和 engine.py。
 

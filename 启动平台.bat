@@ -13,6 +13,7 @@ for %%P in ("python" "py -3") do (
 )
 if not defined PY (
   echo 没有找到 Python 3.10 或更高版本。请到 https://www.python.org/downloads/ 下载安装，安装时勾选 Add Python to PATH，然后重新双击本文件。
+  start "" https://www.python.org/downloads/
   pause
   exit /b 1
 )

@@ -19,7 +19,8 @@ PROCS = {}
 
 def launch(folder, cfg):
     with open(folder / "log.txt", "w", encoding="utf-8") as log:
-        PROCS[folder.name] = subprocess.Popen([sys.executable, str(ROOT / "engine.py"), str(folder), str(cfg["workers"])], cwd=ROOT, stdin=subprocess.PIPE,
+        PROCS[folder.name] = subprocess.Popen([sys.executable, str(ROOT / "engine.py"), str(folder), str(cfg["workers"]), str(os.getpid())], cwd=ROOT,
+                                              stdin=subprocess.DEVNULL if os.name == "nt" else subprocess.PIPE,
                                               stdout=log, stderr=log, start_new_session=os.name != "nt", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
 
 

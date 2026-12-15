@@ -4,7 +4,7 @@
 
 在线使用：https://alferojenney-cyber.github.io/active-learning-platform/
 
-网页版通过 Pyodide 在浏览器中运行 Python，计算全部在本机完成，数据不会上传。也可以下载本仓库，在 Windows 上双击 `启动平台.bat` 本地运行，详见 `使用说明.txt`。
+网页版通过 Pyodide 在浏览器中运行 Python，计算全部在本机完成，数据不会上传。大实验可以用本地版：在网页的“本地版”页下载压缩包，解压后在 Windows 上双击 `启动平台.bat`，用本机 Python 计算，速度约为网页版的 3 到 4 倍，详见 `使用说明.txt`。
 
 ## 方法
 
