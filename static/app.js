@@ -39,7 +39,7 @@ async function pageData() {
         <div class="note mt-1">每行一个样品。第一列可以是样品编号（如 1_1，下划线前为产地）或类别。</div><div id="s-spectra" class="mt-2"></div></div>
       <div class="col-md-6"><label class="form-label">化合物含量（做回归时需要）</label><input type="file" class="form-control" id="f-content" accept=".xlsx,.xls,.csv">
         <div class="note mt-1">第一行为化合物名称，每行一个样品，顺序与光谱一致。</div><div id="s-content" class="mt-2"></div></div>
-      <div class="col-md-6"><label class="form-label">数据名称</label><input class="form-control" id="ds-name" placeholder="例如：当归 600 个样品 SG"></div>
+      <div class="col-md-6"><label class="form-label">数据名称</label><input class="form-control" id="ds-name" placeholder="例如：600 个样品 SG 光谱"></div>
       <div class="col-md-6 d-flex align-items-end"><button class="btn btn-primary" id="ds-add">导入</button></div>
     </div></div></div>
   <div class="card"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>名称</th><th class="n">样品</th><th class="n">波长点</th><th class="n">产地或类别</th><th class="n">化合物</th><th>检查结果</th><th></th></tr></thead><tbody>
