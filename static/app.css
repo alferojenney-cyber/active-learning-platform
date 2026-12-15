@@ -1,0 +1,31 @@
+:root{--tblr-font-sans-serif:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC","Helvetica Neue",Arial,sans-serif;--tblr-primary:#1f5f8b;--tblr-primary-rgb:31,95,139}
+body{font-feature-settings:normal}
+.navbar-brand{font-weight:600}
+#nav{gap:.25rem}
+#nav .nav-link.active{color:var(--tblr-primary);font-weight:600;box-shadow:inset 0 -2px 0 var(--tblr-primary)}
+h2.sec{font-size:1rem;font-weight:600;margin:0 0 .75rem}
+.row-form{display:grid;grid-template-columns:140px 1fr;gap:1rem;padding:1.1rem 1.25rem;border-top:1px solid var(--tblr-border-color)}
+.row-form:first-child{border-top:0}
+.row-form>.t{font-weight:600}
+.row-form>.t small{display:block;font-weight:400;color:var(--tblr-secondary);margin-top:.2rem}
+.opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:.35rem 1.25rem}
+.opts .form-check{margin:0}
+.opts small{display:block;color:var(--tblr-secondary);line-height:1.4}
+.grp{grid-column:1/-1;font-size:.8rem;color:var(--tblr-secondary);margin-top:.4rem}
+.nums{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:.75rem}
+.nums label{font-size:.8rem;color:var(--tblr-secondary);margin-bottom:.2rem;display:block}
+.bar{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end}
+.bar label{font-size:.8rem;color:var(--tblr-secondary);display:block;margin-bottom:.2rem}
+.bar .form-select,.bar .form-control{width:auto;min-width:118px}
+.chart{height:430px;width:100%}
+.note{color:var(--tblr-secondary);font-size:.85rem}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.best{font-weight:700}
+.up{color:#2b7a3d}.down{color:#b3372f}
+#toast{position:fixed;right:1.25rem;bottom:1.25rem;z-index:2000;max-width:460px}
+.table-wrap{overflow:auto;max-height:560px}
+.table-wrap thead th{position:sticky;top:0;z-index:1}
+@media(max-width:700px){.row-form{grid-template-columns:1fr}}
+.table thead th,.table th{text-transform:none;letter-spacing:0}
+.card-header-tabs{margin-top:.25rem}
+#boot{position:fixed;inset:0;background:rgba(245,247,249,.92);z-index:3000;display:flex;align-items:center;justify-content:center}
