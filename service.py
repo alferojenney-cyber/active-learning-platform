@@ -6,6 +6,8 @@ import time
 import uuid
 from pathlib import Path
 
+import numpy as np
+
 import analysis
 import data
 import engine
@@ -97,6 +99,23 @@ def add_dataset(q, body):
     return info
 
 
+def preview(q, body, key):
+    d = data.load(inside(data.DATASETS, key).name)
+    x, g, y = d["x"], d["groups"], d["y"]
+    info = load(data.DATASETS / key / "info.json")
+    cols = np.unique(np.linspace(0, x.shape[1] - 1, min(x.shape[1], 500)).round().astype(int))
+    order = list(info["groups"]) if len(g) else []
+    mean = [dict(name=k, values=x[g == k][:, cols].mean(0).round(5).tolist()) for k in order] or [dict(name="全部样品", values=x[:, cols].mean(0).round(5).tolist())]
+    content = []
+    for j, n in enumerate(d["names"].tolist()):
+        v = y[:, j][np.isfinite(y[:, j])]
+        if len(v):
+            q5 = np.percentile(v, [0, 25, 50, 75, 100])
+            hist, edges = np.histogram(v, bins=20)
+            content.append(dict(name=n, stats=[float(t) for t in q5], mean=float(v.mean()), hist=hist.tolist(), edges=edges.round(6).tolist()))
+    return dict(points=(cols + 1).tolist(), mean=mean, counts=info["groups"], content=content)
+
+
 def drop_dataset(q, body, key):
     if any(load(p)["dataset"] == key for p in RUNS.glob("*/config.json")):
         raise ValueError("有实验用到这份数据，请先删除对应的实验")
@@ -132,7 +151,7 @@ def runs(q, body):
     out = []
     for p in sorted(RUNS.glob("*/config.json"), reverse=True):
         c = load(p)
-        out.append(dict({k: c.get(k) for k in ("name", "task", "target", "created", "data_name", "repeats")}, id=p.parent.name, **status(p.parent)))
+        out.append(dict({k: c.get(k) for k in ("name", "task", "target", "created", "data_name", "repeats", "workers", "scenarios", "strategies", "starts", "semi", "models", "dataset")}, id=p.parent.name, **status(p.parent)))
     return out
 
 
@@ -194,7 +213,7 @@ def finish(key, rows, picks, seconds, error=None):
 
 ROUTES = [
     ("GET", r"/options", options), ("POST", r"/upload", upload), ("GET", r"/datasets", datasets), ("POST", r"/datasets", add_dataset),
-    ("DELETE", r"/datasets/([\w\-]+)", drop_dataset), ("POST", r"/check", check), ("POST", r"/runs", add_run), ("GET", r"/runs", runs),
+    ("DELETE", r"/datasets/([\w\-]+)", drop_dataset), ("GET", r"/datasets/([\w\-]+)/preview", preview), ("POST", r"/check", check), ("POST", r"/runs", add_run), ("GET", r"/runs", runs),
     ("GET", r"/runs/([\w\-]+)", run), ("POST", r"/runs/([\w\-]+)/stop", stop_run), ("DELETE", r"/runs/([\w\-]+)", drop_run),
     ("GET", r"/runs/([\w\-]+)/results", results), ("GET", r"/runs/([\w\-]+)/export", export),
 ]

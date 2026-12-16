@@ -21,16 +21,21 @@ const WEB = (() => {
     return {w, ready, call};
   }
 
+  const STEPS = ["启动 Python", "加载计算库", "准备数据存储"];
+  let t0 = Date.now(), tick;
   function cover(text) {
     let el = document.getElementById("boot");
-    if (!text) return el && el.remove();
+    if (!text) { clearInterval(tick); return el && el.remove(); }
     if (!el) {
       el = document.createElement("div");
       el.id = "boot";
-      el.innerHTML = `<div class="card card-body text-center" style="max-width:420px"><div class="spinner-border text-primary mx-auto mb-3"></div><div class="fw-bold mb-1" id="boot-t"></div><div class="note">第一次打开要下载约 40 MB 的计算环境，之后会缓存在浏览器里。数据只在本机浏览器中计算，不会上传。</div></div>`;
+      el.innerHTML = `<div class="card"><div class="d-flex align-items-center gap-2"><div class="spinner-border spinner-border-sm text-primary"></div><b>正在准备计算环境</b><span class="ms-auto note" id="boot-s"></span></div><ol id="boot-l"></ol><div class="note" id="boot-t"></div><div class="note mt-2">第一次打开要下载约 40 MB，之后会缓存在浏览器里，再打开只要几秒。数据只在这台电脑的浏览器里计算，不会上传。</div></div>`;
       document.body.append(el);
+      tick = setInterval(() => { const s = document.getElementById("boot-s"); if (s) s.textContent = `${Math.round((Date.now() - t0) / 1000)} 秒`; }, 1000);
     }
-    document.getElementById("boot-t").textContent = text;
+    const now = text.includes("Python") ? 0 : text.includes("准备") ? 2 : 1;
+    document.getElementById("boot-l").innerHTML = STEPS.map((t, i) => `<li class="${i < now ? "done" : i === now ? "now" : ""}"><i class="ti ${i < now ? "ti-circle-check" : i === now ? "ti-loader-2" : "ti-circle"}"></i>${t}</li>`).join("");
+    document.getElementById("boot-t").textContent = text.includes("备用") ? text : "";
   }
 
   const main = spawn("main", cover);
@@ -97,5 +102,5 @@ const WEB = (() => {
 
   addEventListener("beforeunload", e => { if (Object.keys(running).length) { e.preventDefault(); e.returnValue = ""; } });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
-  return {request, download, cpu};
+  return {request, download, cpu, boot};
 })();

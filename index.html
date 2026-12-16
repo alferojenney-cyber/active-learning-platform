@@ -4,31 +4,37 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>主动学习实验平台</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f5f8b'/%3E%3Cpath d='M7 23 L13 15 L18 19 L25 9' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="static/vendor/tabler.min.css">
 <link rel="stylesheet" href="static/vendor/tabler-icons.min.css">
-<link rel="stylesheet" href="static/app.css">
+<link rel="stylesheet" href="static/app.css?v=6">
 </head>
 <body>
 <div class="page">
-  <header class="navbar navbar-expand-md d-print-none">
-    <div class="container-xl">
-      <a class="navbar-brand" href="#data">主动学习实验平台</a>
-      <ul class="navbar-nav flex-row" id="nav">
-        <li class="nav-item"><a class="nav-link" href="#data"><i class="ti ti-database me-1"></i>数据</a></li>
-        <li class="nav-item"><a class="nav-link" href="#new"><i class="ti ti-adjustments me-1"></i>新建实验</a></li>
-        <li class="nav-item"><a class="nav-link" href="#runs"><i class="ti ti-chart-line me-1"></i>实验结果</a></li>
-        <li class="nav-item"><a class="nav-link" href="#help"><i class="ti ti-book me-1"></i>方法说明</a></li>
-        <li class="nav-item" id="nav-local"><a class="nav-link" href="#local"><i class="ti ti-download me-1"></i>本地版</a></li>
-      </ul>
+  <header class="topbar d-print-none">
+    <div class="container-xl d-flex align-items-center flex-wrap gap-2">
+      <a class="brand" href="#data"><span class="logo"><i class="ti ti-chart-dots-3"></i></span><span class="brand-t"><b>主动学习实验平台</b><small>光谱数据 · 分类与回归</small></span></a>
+      <nav class="ms-auto" id="nav">
+        <a href="#data"><i class="ti ti-database"></i>数据</a>
+        <a href="#new"><i class="ti ti-adjustments"></i>新建实验</a>
+        <a href="#runs"><i class="ti ti-chart-line"></i>实验结果</a>
+        <a href="#help"><i class="ti ti-book"></i>方法说明</a>
+        <a href="#local" id="nav-local"><i class="ti ti-download"></i>本地版</a>
+      </nav>
+      <span class="env" id="env"></span>
     </div>
   </header>
   <div class="page-wrapper"><div class="page-body"><div class="container-xl" id="main"></div></div></div>
+  <footer class="foot d-print-none"><div class="container-xl d-flex flex-wrap gap-3 justify-content-between">
+    <span>数据只在本机计算和保存，不会上传。</span>
+    <span>界面 Tabler · 图表 ECharts · 算法 scikit-activeml、scikit-learn</span>
+  </div></footer>
 </div>
 <div id="toast"></div>
+<div id="modal"></div>
 <script src="static/vendor/tabler.min.js"></script>
 <script src="static/vendor/echarts.min.js"></script>
-<script>if (!window.LOCAL) document.write('<script src="static/web.js"><\/script>')</script>
-<script src="static/app.js"></script>
+<script>if (!window.LOCAL) document.write('<script src="static/web.js?v=6"><\/script>')</script>
+<script src="static/app.js?v=6"></script>
 </body>
 </html>
