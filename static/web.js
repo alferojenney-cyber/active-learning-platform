@@ -4,7 +4,7 @@ const WEB = (() => {
   const waits = {}, running = {};
 
   function spawn(role, onBoot) {
-    const w = new Worker(`static/pyworker.js?role=${role}&v=4`, {type: "module"});
+    const w = new Worker(`static/pyworker.js?role=${role}&v=5`, {type: "module"});
     let up, down;
     const ready = new Promise((a, b) => { up = a; down = b; });
     w.onmessage = e => {
