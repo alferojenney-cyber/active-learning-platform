@@ -86,7 +86,7 @@ h2.sec i{color:var(--tblr-primary)}
 .bar{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end}
 .bar .form-select,.bar .form-control{width:auto;min-width:118px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;margin-bottom:1rem}
-.kpi{padding:1rem 1.1rem;display:flex;gap:.85rem;align-items:flex-start}
+.kpi{padding:1rem 1.1rem;display:flex;flex-direction:row;gap:.85rem;align-items:flex-start}
 .kpi .ic{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-size:21px;flex:none;background:var(--soft);color:var(--tblr-primary)}
 .kpi .ic.g{background:#eaf6ee;color:#2b7a3d}
 .kpi .ic.o{background:#fdf3e4;color:#b7791f}
