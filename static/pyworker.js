@@ -1,20 +1,46 @@
-import {loadPyodide} from "../pyodide/pyodide.mjs";
-
-const ROLE = new URL(self.location).searchParams.get("role");
+const Q = new URL(self.location).searchParams, ROLE = Q.get("role");
 const BASE = new URL("../", self.location).href;
 const MODULES = ["data.py", "models.py", "strategies.py", "engine.py", "analysis.py", "service.py"];
 const PACKAGES = ["numpy", "scipy", "pandas", "scikit-learn", "python-calamine", "joblib", "threadpoolctl"];
 const WHEELS = ["scikit_activeml-1.0.1-py3-none-any.whl", "makefun-1.16.0-py2.py3-none-any.whl", "xlsxwriter-3.3.6-py3-none-any.whl"];
-const MIRRORS = ["https://cdn.jsdelivr.net/pyodide/v314.0.8/full/", "https://fastly.jsdelivr.net/pyodide/v314.0.8/full/"];
-const REPO = ["https://cdn.jsdelivr.net/gh/alferojenney-cyber/active-learning-platform@main/pyodide/", "https://fastly.jsdelivr.net/gh/alferojenney-cyber/active-learning-platform@main/pyodide/"];
+const GH = "/gh/alferojenney-cyber/active-learning-platform@main/pyodide/";
+const SRC = [{pkg: BASE + "pyodide/", own: BASE + "pyodide/"},
+  {pkg: "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/", own: "https://cdn.jsdelivr.net" + GH},
+  {pkg: "https://fastly.jsdelivr.net/pyodide/v314.0.8/full/", own: "https://fastly.jsdelivr.net" + GH}];
 const OWN = {skactiveml: WHEELS[0], makefun: WHEELS[1], xlsxwriter: WHEELS[2]};
-let py, ready, queue = Promise.resolve();
-const say = text => self.postMessage({kind: "boot", text});
+let py, ready, queue = Promise.resolve(), src = Q.get("src") === null || Q.get("src") === "" ? null : +Q.get("src");
+const say = (text, extra = {}) => self.postMessage({kind: "boot", text, src, ...extra});
+
+async function pick() {
+  const ask = i => Promise.race([fetch(SRC[i].pkg + "pyodide-lock.json", {method: "HEAD", cache: "no-store"}).then(r => { if (!r.ok) throw Error(); return i; }), new Promise((_, no) => setTimeout(no, 8000))]);
+  return Promise.any([ask(0), ask(1)]).catch(() => 0);
+}
+
+async function prefetch() {
+  const list = await (await fetch(BASE + "pyodide/files.json")).json();
+  const total = list.reduce((t, x) => t + x.size, 0);
+  let got = 0, next = 0, last = 0;
+  const one = async x => {
+    const r = await fetch((x.own ? SRC[src].own : SRC[src].pkg) + x.f);
+    if (!r.ok) throw Error(r.status);
+    const reader = r.body.getReader();
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      got += value.length;
+      if (Date.now() - last > 300) { last = Date.now(); say("正在下载", {got, total}); }
+    }
+  };
+  await Promise.all(Array.from({length: 4}, async () => {
+    while (next < list.length) { const x = list[next++]; try { await one(x); } catch { } }
+  }));
+  say("正在下载", {got: total, total});
+}
 
 async function libraries() {
-  const quiet = {messageCallback: () => {}, errorCallback: () => {}};
-  await py.loadPackage([...PACKAGES, ...WHEELS.map(w => BASE + "pyodide/" + w)], quiet).catch(() => {});
-  const lock = (await (await fetch(BASE + "pyodide/pyodide-lock.json")).json()).packages, need = {}, add = n => {
+  const quiet = {messageCallback: () => say("正在加载计算库"), errorCallback: () => {}};
+  await py.loadPackage([...PACKAGES, ...WHEELS.map(w => SRC[src].own + w)], quiet).catch(() => {});
+  const lock = (await (await fetch(SRC[src].pkg + "pyodide-lock.json")).json()).packages, need = {}, add = n => {
     const p = lock[n.toLowerCase()];
     if (!p || need[p.imports[0]]) return;
     need[p.imports[0]] = p.file_name;
@@ -22,21 +48,22 @@ async function libraries() {
   };
   PACKAGES.forEach(add);
   const missing = () => py.runPython(`import importlib.util as u; [m for m in ${JSON.stringify([...Object.keys(need), ...Object.keys(OWN)])} if u.find_spec(m) is None]`).toJs();
-  for (let i = 0; i < 2; i++) {
+  for (const alt of SRC.filter((_, i) => i !== src)) {
     const left = missing();
     if (!left.length) return;
     say("部分计算库没下载完整，正在换备用线路下载");
-    for (const m of left) {
-      await py.loadPackage(need[m] ? MIRRORS[i] + need[m] : REPO[i] + OWN[m], quiet).catch(() => {});
-    }
+    for (const m of left) await py.loadPackage(need[m] ? alt.pkg + need[m] : alt.own + OWN[m], quiet).catch(() => {});
   }
   const left = missing();
   if (left.length) throw Error(`计算库没有下载完整（缺 ${left.join("、")}），多半是网络不稳定。请刷新页面重试；建议用 Chrome 或 Edge 浏览器打开，不要用微信、QQ 里自带的浏览器。`);
 }
 
 async function boot() {
+  if (src === null) { say("正在连接"); src = await pick(); }
+  if (ROLE === "main") await prefetch();
   say("正在启动 Python");
-  py = await loadPyodide({indexURL: BASE + "pyodide/"});
+  const {loadPyodide} = await import(SRC[src].pkg + "pyodide.mjs");
+  py = await loadPyodide({indexURL: SRC[src].pkg});
   say("正在加载计算库");
   await libraries();
   py.FS.mkdirTree("/app");

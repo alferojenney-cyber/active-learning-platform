@@ -3,13 +3,14 @@ const WEB = (() => {
   let seq = 0, boot;
   const waits = {}, running = {};
 
-  function spawn(role, onBoot) {
-    const w = new Worker(`static/pyworker.js?role=${role}&v=5`, {type: "module"});
+  let src = null;
+  function spawn(role, onBoot, from = src) {
+    const w = new Worker(`static/pyworker.js?role=${role}&src=${from ?? ""}&v=6`, {type: "module"});
     let up, down;
     const ready = new Promise((a, b) => { up = a; down = b; });
     w.onmessage = e => {
       const m = e.data;
-      if (m.kind === "boot") return onBoot && onBoot(m.text);
+      if (m.kind === "boot") return onBoot && onBoot(m);
       if (m.kind === "ready") return up();
       if (m.kind === "fail") return down(Error("计算环境加载失败：" + m.text));
       const p = waits[m.id];
@@ -21,25 +22,46 @@ const WEB = (() => {
     return {w, ready, call};
   }
 
-  const STEPS = ["启动 Python", "加载计算库", "准备数据存储"];
+  const STEPS = ["下载计算环境", "启动 Python", "加载计算库", "准备数据存储"];
   let t0 = Date.now(), tick;
-  function cover(text) {
+  const mb = b => (b / 1048576).toFixed(1);
+  function cover(m) {
     let el = document.getElementById("boot");
-    if (!text) { clearInterval(tick); return el && el.remove(); }
+    if (!m) { clearInterval(tick); return el && el.remove(); }
     if (!el) {
       el = document.createElement("div");
       el.id = "boot";
-      el.innerHTML = `<div class="card"><div class="d-flex align-items-center gap-2"><div class="spinner-border spinner-border-sm text-primary"></div><b>正在准备计算环境</b><span class="ms-auto note" id="boot-s"></span></div><ol id="boot-l"></ol><div class="note" id="boot-t"></div><div class="note mt-2">第一次打开要下载约 40 MB，之后会缓存在浏览器里，再打开只要几秒。数据只在这台电脑的浏览器里计算，不会上传。</div></div>`;
+      el.innerHTML = `<div class="card"><div class="d-flex align-items-center gap-2"><div class="spinner-border spinner-border-sm text-primary"></div><b>正在准备计算环境</b><span class="ms-auto note" id="boot-s"></span></div><ol id="boot-l"></ol><div class="progress mb-2" style="height:6px"><div class="progress-bar" id="boot-p" style="width:0"></div></div><div class="note" id="boot-t"></div><div class="note mt-2">第一次打开要下载约 40 MB，之后会缓存在浏览器里，再打开只要几秒。数据只在这台电脑的浏览器里计算，不会上传。</div></div>`;
       document.body.append(el);
       tick = setInterval(() => { const s = document.getElementById("boot-s"); if (s) s.textContent = `${Math.round((Date.now() - t0) / 1000)} 秒`; }, 1000);
     }
-    const now = text.includes("Python") ? 0 : text.includes("准备") ? 2 : 1;
-    document.getElementById("boot-l").innerHTML = STEPS.map((t, i) => `<li class="${i < now ? "done" : i === now ? "now" : ""}"><i class="ti ${i < now ? "ti-circle-check" : i === now ? "ti-loader-2" : "ti-circle"}"></i>${t}</li>`).join("");
-    document.getElementById("boot-t").textContent = text.includes("备用") ? text : "";
+    const text = m.text || "", now = /下载|连接/.test(text) && !text.includes("备用") ? 0 : text.includes("Python") ? 1 : text.includes("准备") ? 3 : 2;
+    document.getElementById("boot-l").innerHTML = STEPS.map((t, i) => `<li class="${i < now ? "done" : i === now ? "now" : ""}"><i class="ti ${i < now ? "ti-circle-check" : i === now ? "ti-loader-2" : "ti-circle"}"></i>${t}${i === 0 && m.total ? `<span class="note ms-2">${mb(m.got)} / ${mb(m.total)} MB</span>` : ""}</li>`).join("");
+    if (m.total) document.getElementById("boot-p").style.width = `${Math.min(100, 100 * m.got / m.total)}%`;
+    if (now > 0) document.getElementById("boot-p").style.width = `${[0, 100, 100, 100][now]}%`;
+    document.getElementById("boot-t").textContent = m.note || (text.includes("备用") ? text : src ? "正在从备用线路（jsDelivr）下载" : "");
   }
 
-  const main = spawn("main", cover);
-  boot = main.ready.then(() => cover(""), e => { cover(""); throw e; });
+  let main;
+  boot = new Promise((ok, no) => {
+    let tries = 0;
+    const attempt = from => {
+      tries++;
+      let last = Date.now(), dog;
+      const m = spawn("main", info => { last = Date.now(); if (info.src != null) src = info.src; cover(info); }, from);
+      dog = setInterval(() => {
+        if (Date.now() - last < 40000) return;
+        clearInterval(dog);
+        m.w.terminate();
+        if (tries >= 3) return no(Error("计算环境下载一直没有进展，多半是网络不稳定，或者中途开关了代理。请刷新页面重试，或者换一个网络。"));
+        src = ((src ?? 0) + 1) % 3;
+        cover({text: "正在下载", note: "下载卡住了，正在换一条线路重新下载"});
+        attempt(src);
+      }, 5000);
+      m.ready.then(() => { clearInterval(dog); main = m; ok(); }, e => { clearInterval(dog); no(e); });
+    };
+    attempt(null);
+  }).then(() => cover(null), e => { cover(null); throw e; });
 
   async function request(method, url, body) {
     await boot;
