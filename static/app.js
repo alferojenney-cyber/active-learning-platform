@@ -3,7 +3,19 @@ const main = $("#main");
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 let OPT, timer, charts = [], TB = [];
 
+let visit = 0;
 async function api(url, body, method) {
+  const at = visit, stale = () => at !== visit, never = new Promise(() => {});
+  try {
+    const out = await send(url, body, method);
+    if (url === "/api/runs" && body && !method) follow(out.id);
+    return stale() ? never : out;
+  } catch (e) {
+    if (stale() && !body && !method) return never;
+    throw e;
+  }
+}
+async function send(url, body, method) {
   if (!window.LOCAL) return WEB.request(method || (body ? "POST" : "GET"), url, body);
   const form = body instanceof FormData;
   const r = await fetch(url, {method: method || (body ? "POST" : "GET"), body: body ? (form ? body : JSON.stringify(body)) : undefined,
@@ -12,9 +24,10 @@ async function api(url, body, method) {
   if (!r.ok) throw Error(j.error || "请求失败");
   return j;
 }
-function toast(msg, kind = "danger") {
-  $("#toast").innerHTML = `<div class="alert alert-${kind} alert-dismissible bg-white shadow mb-0"><i class="ti ${kind === "danger" ? "ti-alert-triangle text-danger" : "ti-circle-check text-success"} fs-3"></i><div>${esc(msg)}</div><a class="btn-close" onclick="this.parentNode.remove()"></a></div>`;
-  if (kind !== "danger") setTimeout(() => $("#toast").innerHTML = "", 4000);
+function toast(msg, kind = "danger", link = "") {
+  $("#toast").innerHTML = `<div class="alert alert-${kind} alert-dismissible bg-white shadow mb-0"><i class="ti ${kind === "danger" ? "ti-alert-triangle text-danger" : "ti-circle-check text-success"} fs-3"></i><div>${esc(msg)}${link ? `<br><a href="${link}" onclick="this.closest('.alert').remove()"><b>查看结果</b></a>` : ""}</div><a class="btn-close" onclick="this.parentNode.remove()"></a></div>`;
+  clearTimeout(toast.t);
+  if (kind !== "danger") toast.t = setTimeout(() => $("#toast").innerHTML = "", link ? 12000 : 4000);
 }
 async function guard(btn, text, fn) {
   const old = btn?.innerHTML;
@@ -227,7 +240,7 @@ async function pageNew(ds, from) {
     room(); plan();
     toast(`已填好：池式和流式、${on("strategies").length} 种策略、样本池 ${pools.join("、")} 个${orgs.length ? `、产地 ${orgs.join("、")} 个` : ""}、加与不加半监督`, "success");
   };
-  $("#go").onclick = e => guard(e.currentTarget, "正在提交", async () => { const r = await api("/api/runs", collect()); location.hash = "#run/" + r.id; });
+  $("#go").onclick = e => { askNotice(); return guard(e.currentTarget, "正在提交", async () => { const r = await api("/api/runs", collect()); location.hash = "#run/" + r.id; }); };
   fillDs(); plan();
 }
 
@@ -288,7 +301,7 @@ async function pageRun(id) {
       <div class="progress mt-3"><div class="progress-bar ${run ? "progress-bar-striped progress-bar-animated" : ""}" style="width:${Math.max(pct, run ? 2 : 0)}%"></div></div>
       <div class="facts">${facts}</div>
       ${s.error ? `<div class="alert alert-danger"><i class="ti ti-alert-triangle"></i> ${esc(s.error)}</div>` : ""}
-      ${run ? `<div class="d-flex gap-2 align-items-center"><button class="btn" id="stop"><i class="ti ti-player-stop"></i>停止</button>${window.LOCAL ? "" : `<span class="warn"><i class="ti ti-alert-triangle"></i>运行时不要关闭或刷新页面</span>`}</div>` : ""}</div>${run ? `<div class="card card-body mt-3" hidden><h2 class="sec"><i class="ti ti-activity"></i>目前的学习曲线</h2><p class="note mb-2" id="live-t"></p><div class="chart" id="live"></div></div>` : ""}`;
+      ${run ? `<div class="d-flex gap-2 align-items-center"><button class="btn" id="stop"><i class="ti ti-player-stop"></i>停止</button><span class="warn"><i class="ti ti-info-circle"></i>可以先去看别的页面，进度一直显示在顶部${window.LOCAL ? "" : "；不要关闭或刷新这个网页"}</span></div>` : ""}</div>${run ? `<div class="card card-body mt-3" hidden><h2 class="sec"><i class="ti ti-activity"></i>目前的学习曲线</h2><p class="note mb-2" id="live-t"></p><div class="chart" id="live"></div></div>` : ""}`;
     if ($("#stop")) $("#stop").onclick = e => confirm("停止这个实验？已经算完的部分不会保留。") && guard(e.currentTarget, "正在停止", async () => { await api(`/api/runs/${id}/stop`, {}); pageRun(id); });
     if (run) { await livePlot(id).catch(() => {}); again1(); }
     return;
@@ -561,11 +574,13 @@ function pageLocal() {
 
 function env(text, kind) { $("#env").className = "env " + (kind || ""); $("#env").innerHTML = `<span class="dot"></span>${text}`; }
 async function route() {
+  visit++;
   clearTimeout(timer); clearInterval(playTimer); playTimer = null;
   closeModal();
   charts.forEach(c => c.dispose()); charts = []; TB = [];
   const [p, id, from] = (location.hash.slice(1) || "data").split("/");
   $$("#nav a").forEach(a => a.classList.toggle("active", a.hash === "#" + (["run", "cmp"].includes(p) ? "runs" : p)));
+  seen(id);
   try {
     OPT ??= await api("/api/options");
     if (window.LOCAL) env(`本地版 · ${OPT.cpu} 核`, "ok");
@@ -576,8 +591,9 @@ async function route() {
 if (window.LOCAL) $("#nav-local").remove();
 else {
   env("计算环境加载中");
-  WEB.boot.then(() => env(`网页版 · 浏览器里计算（${WEB.cpu} 线程）`, "ok"), () => env("计算环境加载失败", "bad"));
+  WEB.boot.then(() => env(`网页版 · ${WEB.cpu} 线程`, "ok"), () => env("计算环境加载失败", "bad"));
 }
 addEventListener("hashchange", route);
+watch();
 addEventListener("resize", () => charts.forEach(c => c.resize()));
 route();
