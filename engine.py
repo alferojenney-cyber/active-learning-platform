@@ -306,7 +306,7 @@ def main(folder, workers):
                 rows += r
                 picks += p
                 live = tally(cfg, total, r)
-                if time.time() - last > 2:
+                if live["curves"] and time.time() - last > 2:
                     last = time.time()
                     write(folder / "live.json", live)
                 write(folder / "status.json", dict(state, done=i + 1, seconds=time.time() - t0))
