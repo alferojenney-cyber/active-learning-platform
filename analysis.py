@@ -1,9 +1,11 @@
 import io
 import json
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.stats import wilcoxon
+from scipy.stats import rankdata, wilcoxon
 
 from strategies import STRATEGIES
 
@@ -20,11 +22,28 @@ def num(v, k=4):
     return None if v is None or not np.isfinite(v) else round(float(v), k)
 
 
+@lru_cache(maxsize=4096)
+def signed_rank(d):
+    d = np.array(d)
+    d = d[d != 0]
+    if not 0 < len(d) <= 13:
+        return float(wilcoxon(d).pvalue)
+    rank = rankdata(np.abs(d))
+    total = signs(len(d)) @ rank
+    t = rank[d > 0].sum()
+    return float(min(1, 2 * min((total <= t + 1e-9).mean(), (total >= t - 1e-9).mean())))
+
+
+@lru_cache(maxsize=16)
+def signs(k):
+    return (np.arange(2 ** k)[:, None] >> np.arange(k) & 1).astype(float)
+
+
 def pairs(a, b, test=True):
     d = (a - b).dropna()
     if not len(d):
         return None
-    p = wilcoxon(d).pvalue if test and len(d) >= 5 and (d != 0).any() else np.nan
+    p = signed_rank(tuple(d)) if test and len(d) >= 5 and (d != 0).any() else np.nan
     return dict(diff=num(d.mean()), win=int((d > 0).sum()), reps=len(d), p=num(p, 5))
 
 
@@ -171,22 +190,32 @@ def hypotheses(cfg, table, arms, at, versus, semi, sign, metric, n, pool, origin
     return out
 
 
-def analyse(folder, cfg, model="全部", pool=None, origins=None, n=None, metric=None, goal=0.9):
-    r = read(folder)
+@lru_cache(maxsize=6)
+def tables(folder, stamp, repeats, model, metric):
+    r = read(Path(folder))
+    if model != "全部":
+        r = r[r.模型 == model]
+    full = r[r.策略 == "全部标注"]
+    r = r[r.策略 != "全部标注"]
+    per = r.groupby(["样本池", "产地数"] + ARM + ["标注数", "重复"])[metric].mean().unstack("重复")
+    per = per[per.notna().sum(axis=1) == repeats]
+    return r, full, {k: t.droplevel(list(range(6))) for k, t in per.groupby(level=list(range(6)))}, sorted(r.标注数.unique().tolist())
+
+
+def analyse(folder, cfg, **kw):
+    return report(str(folder), (Path(folder) / "results.csv").stat().st_mtime_ns, json.dumps(cfg, ensure_ascii=False), **kw)
+
+
+@lru_cache(maxsize=40)
+def report(folder, stamp, cfg_text, model="全部", pool=None, origins=None, n=None, metric=None, goal=0.9):
+    cfg = json.loads(cfg_text)
     metrics = ["准确率", "F1"] if cfg["task"] == "分类" else ["R2", "RMSE", "MAE"]
     metric = metric if metric in metrics else metrics[0]
     sign = -1 if metric in ("RMSE", "MAE") else 1
     pools, orgs = cfg["pools"], cfg["origins"] or [0]
     pool = pool if pool in pools else pools[-1]
     origins = origins if origins in orgs else orgs[-1]
-    if model != "全部":
-        r = r[r.模型 == model]
-    full = r[r.策略 == "全部标注"]
-    r = r[r.策略 != "全部标注"]
-    per = r.groupby(["样本池", "产地数"] + ARM + ["标注数", "重复"])[metric].mean().unstack("重复")
-    per = per[per.notna().sum(axis=1) == cfg["repeats"]]
-    table = {k: t.droplevel(list(range(6))) for k, t in per.groupby(level=list(range(6)))}
-    nodes = sorted(r.标注数.unique().tolist())
+    r, full, table, nodes = tables(folder, stamp, cfg["repeats"], model, metric)
     n = n if n in nodes else nodes[len(nodes) // 3]
     reps = cfg["repeats"]
 

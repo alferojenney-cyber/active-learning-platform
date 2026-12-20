@@ -93,7 +93,7 @@ def prepare(cfg_text, rep, pool, origins):
         used = np.unique(np.r_[y[tr], y[te]])
         y = np.searchsorted(used, y)
         classes = classes[used]
-    return dict(z=z, zt=zt, d=cdist(z, z), y=y[tr], yt=y[te], tr=tr, te=te, n_class=0 if classes is None else len(classes))
+    return dict(z=z, zt=zt, d=cdist(z, z), y=y[tr], yt=y[te], tr=tr, te=te, n_class=0 if classes is None else len(classes), ratio=p.explained_variance_ratio_[:2].tolist())
 
 
 def make(cfg, name):
@@ -268,6 +268,17 @@ def follow_parent(pid):
         os.killpg(0, 9)
 
 
+def tally(cfg, total, rows):
+    metric, pool, origins = "准确率" if cfg["task"] == "分类" else "R2", cfg["pools"][-1], (cfg["origins"] or [0])[-1]
+    for r in rows:
+        if r["半监督"] == "无" and r["策略"] != "全部标注" and r["样本池"] == pool and r["产地数"] == origins:
+            t = total.setdefault((r["场景"], r["策略"], r["标注数"]), [0, 0])
+            t[0] += r[metric]
+            t[1] += 1
+    per = len(cfg["models"]) * len(cfg["starts"])
+    return dict(metric=metric, pool=pool, origins=origins, curves=[dict(scene=k[0], strategy=k[1], n=k[2], mean=round(v / c, 4), reps=c / per) for k, (v, c) in sorted(total.items())])
+
+
 def save(folder, rows, picks):
     pd.DataFrame(rows).to_csv(folder / "results.csv", index=False, encoding="utf-8-sig")
     write(folder / "picks.json", picks)
@@ -280,6 +291,7 @@ def main(folder, workers):
     cfg = json.loads((folder / "config.json").read_text(encoding="utf-8"))
     text = json.dumps(cfg, ensure_ascii=False)
     todo, rows, picks, t0 = units(cfg), [], [], time.time()
+    total, last = {}, 0
     state = dict(state="运行中", done=0, total=len(todo), begin=t0)
     write(folder / "status.json", state)
     try:
@@ -293,6 +305,10 @@ def main(folder, workers):
                     raise
                 rows += r
                 picks += p
+                live = tally(cfg, total, r)
+                if time.time() - last > 2:
+                    last = time.time()
+                    write(folder / "live.json", live)
                 write(folder / "status.json", dict(state, done=i + 1, seconds=time.time() - t0))
         save(folder, rows, picks)
         write(folder / "status.json", dict(state, state="完成", done=len(todo), seconds=time.time() - t0))

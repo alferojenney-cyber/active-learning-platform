@@ -52,7 +52,7 @@ const dsCard = d => `<div class="card ds"><h3><i class="ti ti-file-spreadsheet">
   <button class="btn btn-sm btn-ghost-danger ms-auto" data-del="${d.id}"><i class="ti ti-trash"></i>删除</button></div></div>`;
 async function pageData() {
   const ds = await api("/api/datasets");
-  main.innerHTML = head("数据", "", "导入光谱和化合物含量。导入时会自动检查数据，检查结果显示在下面的卡片里。") + `
+  main.innerHTML = head("数据", `<button class="btn" data-demo><i class="ti ti-sparkles"></i>载入模拟数据</button>`, "导入光谱和化合物含量。导入时会自动检查数据，检查结果显示在下面的卡片里。") + `
   <div class="card mb-4"><div class="card-body">
     <h2 class="sec"><i class="ti ti-upload"></i>导入新数据</h2>
     <div class="row g-3">
@@ -63,7 +63,8 @@ async function pageData() {
       <button class="btn btn-primary" id="ds-add" disabled><i class="ti ti-database-import"></i>导入并检查</button></div>
   </div></div>
   <h2 class="sec"><i class="ti ti-database"></i>已导入的数据<span class="note fw-normal">${ds.length ? ds.length + " 份" : ""}</span></h2>
-  ${ds.length ? `<div class="dsgrid">${ds.map(dsCard).join("")}</div>` : empty("ti-database-off", "还没有数据。先在上面选择光谱文件，再点“导入并检查”。")}`;
+  ${ds.length ? `<div class="dsgrid">${ds.map(dsCard).join("")}</div>` : empty("ti-database-off", `还没有数据。先在上面选择光谱文件，再点“导入并检查”。<div class="mt-3"><button class="btn btn-outline-primary" data-demo><i class="ti ti-sparkles"></i>先用模拟数据试一试</button></div>`)}`;
+  $$("[data-demo]").forEach(b => b.onclick = () => guard(b, "正在生成", async () => { await api("/api/demo", {}); await pageData(); toast("已载入模拟数据，点“用它建实验”就能试用", "success"); }));
   for (const k of ["spectra", "content"]) {
     delete FILES[k];
     const zone = $(`#d-${k}`), input = $(`#f-${k}`);
@@ -237,16 +238,34 @@ const left = s => { if (!s.done || !s.seconds) return "正在准备"; const t = 
 const badge = s => ({运行中: "blue", 完成: "green", 出错: "red", 已停止: "secondary"}[s]);
 async function pageRuns() {
   const rs = await api("/api/runs");
-  const row = r => `<tr><td><a class="nm" href="#run/${r.id}">${esc(r.name)}</a><div class="note">${esc(r.data_name)} · ${r.task}${r.target ? "：" + esc(r.target) : ""}</div></td>
+  const F = pageRuns.f ??= {q: "", task: "", pick: new Set()};
+  F.pick.forEach(k => rs.some(r => r.id === k && r.state === "完成") || F.pick.delete(k));
+  const row = r => `<tr data-row="${esc([r.name, r.data_name, r.target, ...(r.strategies || []).map(stratName), ...(r.models || [])].join(" ").toLowerCase())}" data-task="${r.task}"><td class="ck"><input class="form-check-input m-0" type="checkbox" data-pick="${r.id}" ${F.pick.has(r.id) ? "checked" : ""} ${r.state === "完成" ? "" : "disabled"} aria-label="选中这个实验" title="${r.state === "完成" ? "勾选后可以比较" : "完成后才能比较"}"></td><td><a class="nm" href="#run/${r.id}">${esc(r.name)}</a><div class="note">${esc(r.data_name)} · ${r.task}${r.target ? "：" + esc(r.target) : ""}</div></td>
     <td><div class="d-flex flex-wrap gap-1">${(r.scenarios || []).map(s => `<span class="chip pri">${s}</span>`).join("")}<span class="chip">${(r.strategies || []).length} 种策略</span><span class="chip">${(r.models || []).join("、")}</span><span class="chip">重复 ${r.repeats} 次</span></div></td>
     <td class="text-nowrap">${r.created}<div class="note">${r.state === "完成" ? "用时 " + dur(r.seconds) : ""}</div></td>
     <td class="text-nowrap"><span class="status status-${badge(r.state)}">${r.state}</span>${r.state === "运行中" ? `<div class="mini"><div style="width:${100 * r.done / r.total}%"></div></div><div class="note">${r.done}/${r.total}，${left(r)}</div>` : ""}</td>
     <td class="text-end text-nowrap"><a class="btn btn-sm" href="#run/${r.id}"><i class="ti ti-eye"></i>查看</a> <a class="btn btn-sm" href="#new/${r.dataset}/${r.id}" title="用相同设置新建一个实验"><i class="ti ti-copy"></i>再做一次</a> <button class="btn btn-sm btn-ghost-danger" data-del="${r.id}" title="删除"><i class="ti ti-trash m-0"></i></button></td></tr>`;
   main.innerHTML = head("实验结果", `<a class="btn btn-primary" href="#new"><i class="ti ti-plus"></i>新建实验</a>`, rs.length ? `共 ${rs.length} 个实验，最新的在最上面。点实验名称看结果。` : "")
-    + (rs.length ? `<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table runs"><thead><tr><th>实验</th><th>设置</th><th>时间</th><th>状态</th><th></th></tr></thead><tbody>${rs.map(row).join("")}</tbody></table></div></div>`
+    + (rs.length ? `<div class="toolbar"><div class="find"><i class="ti ti-search"></i><input class="form-control" id="rq" placeholder="搜索名称、数据、化合物、策略" value="${esc(F.q)}"></div>${new Set(rs.map(r => r.task)).size > 1 ? `<div class="btn-group" id="rt">${["", "分类", "回归"].map(t => `<button class="btn ${F.task === t ? "active" : ""}" data-t="${t}">${t || "全部"}</button>`).join("")}</div>` : ""}<span class="note" id="rn"></span><button class="btn btn-primary ms-auto" id="cmp" disabled><i class="ti ti-git-compare"></i>比较</button></div>
+      <div class="card"><div class="table-responsive"><table class="table table-vcenter card-table runs"><thead><tr><th></th><th>实验</th><th>设置</th><th>时间</th><th>状态</th><th></th></tr></thead><tbody>${rs.map(row).join("")}</tbody></table></div></div>`
       : empty("ti-chart-line", `还没有实验。<div class="mt-3"><a class="btn btn-primary" href="#new"><i class="ti ti-plus"></i>新建实验</a></div>`));
   $$("[data-del]").forEach(b => b.onclick = () => confirm("删除这个实验和它的结果？") && guard(b, "", async () => { await api("/api/runs/" + b.dataset.del, null, "DELETE"); pageRuns(); }));
-  if (rs.some(r => r.state === "运行中")) timer = setTimeout(() => location.hash.startsWith("#runs") && pageRuns(), 3000);
+  const sift = () => {
+    let n = 0;
+    $$("[data-row]").forEach(tr => { const ok = (!F.task || tr.dataset.task === F.task) && F.q.toLowerCase().split(/\s+/).every(w => tr.dataset.row.includes(w)); tr.hidden = !ok; n += ok; });
+    if ($("#rn")) $("#rn").textContent = F.q || F.task ? `找到 ${n} 个` : "";
+    const tasks = new Set(rs.filter(r => F.pick.has(r.id)).map(r => r.task)), b = $("#cmp"), k = F.pick.size;
+    if (b) { b.disabled = k < 2 || k > 6 || tasks.size > 1; b.innerHTML = `<i class="ti ti-git-compare"></i>${tasks.size > 1 ? "分类和回归不能一起比" : k > 6 ? "最多比较 6 个" : k ? `比较选中的 ${k} 个` : "勾选实验来比较"}`; }
+  };
+  if (rs.length) {
+    $("#rq").oninput = e => { F.q = e.target.value; sift(); };
+    $$("#rt [data-t]").forEach(b => b.onclick = () => { F.task = b.dataset.t; $$("#rt .btn").forEach(x => x.classList.toggle("active", x === b)); sift(); });
+    $$("[data-pick]").forEach(c => c.onchange = () => { c.checked ? F.pick.add(c.dataset.pick) : F.pick.delete(c.dataset.pick); sift(); });
+    $("#cmp").onclick = () => location.hash = "#cmp/" + [...F.pick].join(",");
+    sift();
+  }
+  const idle = () => { if (!location.hash.startsWith("#runs")) return; document.activeElement?.id === "rq" ? timer = setTimeout(idle, 1500) : pageRuns(); };
+  if (rs.some(r => r.state === "运行中")) timer = setTimeout(idle, 3000);
 }
 
 /* 结果 */
@@ -259,22 +278,32 @@ async function pageRun(id) {
   const title = esc(config.name), sub = `${esc(config.data_name)} · ${config.task}${config.target ? "：" + esc(config.target) : ""} · ${config.created}`;
   const again = `<a class="btn" href="#new/${config.dataset}/${id}"><i class="ti ti-copy"></i>再做一次</a>`;
   if (s.state !== "完成") {
-    const pct = Math.floor(100 * s.done / s.total), run = s.state === "运行中";
-    main.innerHTML = head(title, `<a class="btn" href="#runs"><i class="ti ti-arrow-left"></i>返回列表</a>${run ? "" : again}`, sub) + `<div class="card prog">
+    const pct = Math.floor(100 * s.done / s.total), run = s.state === "运行中", again1 = () => { timer = setTimeout(() => location.hash === "#run/" + id && pageRun(id).catch(e => toast(e.message)), 1500); };
+    const facts = `<div>已完成<b>${s.done} / ${s.total} 组</b></div><div>已用时间<b>${dur(run && s.begin ? Math.max(0, Date.now() / 1000 - s.begin) : s.seconds || 0)}</b></div>${run ? `<div>预计<b>${left(s)}</b></div>` : ""}<div>同时计算<b>${config.workers} 个${window.LOCAL ? "核" : "线程"}</b></div>`;
+    if (run && $("#prog-" + id)) {
+      $("#prog-" + id + " .pct").textContent = pct + "%"; $("#prog-" + id + " .progress-bar").style.width = Math.max(pct, 2) + "%"; $("#prog-" + id + " .facts").innerHTML = facts;
+      await livePlot(id).catch(() => {});
+      return again1();
+    }
+    main.innerHTML = head(title, `<a class="btn" href="#runs"><i class="ti ti-arrow-left"></i>返回列表</a>${run ? "" : again}`, sub) + `<div class="card prog" id="${run ? "prog-" + id : ""}">
       <div class="d-flex align-items-end gap-3"><div class="pct">${pct}%</div><span class="status status-${badge(s.state)} mb-1">${s.state}</span></div>
       <div class="progress mt-3"><div class="progress-bar ${run ? "progress-bar-striped progress-bar-animated" : ""}" style="width:${Math.max(pct, run ? 2 : 0)}%"></div></div>
-      <div class="facts"><div>已完成<b>${s.done} / ${s.total} 组</b></div><div>已用时间<b>${dur(run && s.begin ? Math.max(0, Date.now() / 1000 - s.begin) : s.seconds || 0)}</b></div>${run ? `<div>预计<b>${left(s)}</b></div>` : ""}<div>同时计算<b>${config.workers} 个${window.LOCAL ? "核" : "线程"}</b></div></div>
+      <div class="facts">${facts}</div>
       ${s.error ? `<div class="alert alert-danger"><i class="ti ti-alert-triangle"></i> ${esc(s.error)}</div>` : ""}
-      ${run ? `<div class="d-flex gap-2 align-items-center"><button class="btn" id="stop"><i class="ti ti-player-stop"></i>停止</button><span class="note">${window.LOCAL ? "可以关掉这个页面，计算会在后台继续。" : "计算在这个页面里进行，运行时不要关闭或刷新页面。"}</span></div>` : ""}</div>`;
+      ${run ? `<div class="d-flex gap-2 align-items-center"><button class="btn" id="stop"><i class="ti ti-player-stop"></i>停止</button><span class="note">${window.LOCAL ? "可以关掉这个页面，计算会在后台继续。" : "计算在这个页面里进行，运行时不要关闭或刷新页面。"}</span></div>` : ""}</div>${run ? `<div class="card card-body mt-3" hidden><h2 class="sec"><i class="ti ti-activity"></i>目前的学习曲线</h2><p class="note mb-2" id="live-t"></p><div class="chart" id="live"></div></div>` : ""}`;
     if ($("#stop")) $("#stop").onclick = e => confirm("停止这个实验？已经算完的部分不会保留。") && guard(e.currentTarget, "正在停止", async () => { await api(`/api/runs/${id}/stop`, {}); pageRun(id); });
-    if (run) timer = setTimeout(() => location.hash === "#run/" + id && pageRun(id), 1500);
+    if (run) { await livePlot(id).catch(() => {}); again1(); }
     return;
   }
-  if (V.id !== id) V = {id, model: "全部", goal: 0.95, tab: "hyp", scene: config.scenarios[0], start: config.starts[0], semi: "无", band: false};
+  charts.forEach(c => c.dispose()); charts = [];
+  if (V.id !== id) {
+    V = {id, model: "全部", goal: 0.95, tab: "hyp", scene: config.scenarios[0], start: config.starts[0], semi: "无", band: false, hide: []};
+    try { Object.assign(V, JSON.parse(sessionStorage.getItem("view:" + id))); } catch { }
+  }
   R = null;
-  const tabs = [["hyp", "ti-list-check", "四个假设"], ["curve", "ti-chart-line", "学习曲线"], ["versus", "ti-chart-bar", "与随机对比"], ["size", "ti-arrows-shuffle", "样本池与产地数"], ["combo", "ti-layout-grid", "组合比较"], ["semi", "ti-checks", "半监督与冷启动"]];
+  const tabs = [["hyp", "ti-list-check", "四个假设"], ["curve", "ti-chart-line", "学习曲线"], ["versus", "ti-chart-bar", "与随机对比"], ["size", "ti-arrows-shuffle", "样本池与产地数"], ["combo", "ti-layout-grid", "组合比较"], ["semi", "ti-checks", "半监督与冷启动"], ["play", "ti-player-play", "挑样过程"]];
   main.innerHTML = head(title, `${again}<button class="btn btn-primary" id="xls"><i class="ti ti-download"></i>导出 Excel</button>`, `${sub} · 用时 ${dur(s.seconds)}`)
-    + `<div class="kpis" id="kpis"></div><div class="card"><div class="card-body pb-2"><div class="bar" id="bar"></div><div class="note mt-2" id="info"></div></div>
+    + `<div class="kpis" id="kpis"></div><div class="card"><div class="card-body pb-2"><div class="bar" id="bar"></div><div class="nbar" id="nbar"></div><div class="note mt-2" id="info"></div><div class="pills mt-2" id="pills"></div></div>
     <div class="tabs" id="tabs">${tabs.map(([k, i, t]) => `<a data-tab="${k}"><i class="ti ${i}"></i>${t}</a>`).join("")}</div>
     <div class="card-body" id="view"><span class="spinner-border spinner-border-sm me-2"></span>正在整理结果</div></div>`;
   $$("[data-tab]").forEach(a => a.onclick = () => { V.tab = a.dataset.tab; draw(); });
@@ -282,12 +311,17 @@ async function pageRun(id) {
 }
 const query = () => new URLSearchParams(Object.entries({model: V.model, metric: V.metric, pool: V.pool, origins: V.origins, n: V.n, goal: V.goal}).filter(([, v]) => v != null && v !== ""));
 async function refresh() {
-  R = await api(`/api/runs/${V.id}/results?` + query());
+  const seq = refresh.seq = (refresh.seq || 0) + 1;
+  $("#view").classList.add("busy");
+  let got;
+  try { got = await api(`/api/runs/${V.id}/results?` + query()); } finally { $("#view")?.classList.remove("busy"); }
+  if (seq !== refresh.seq || !$("#bar")) return;
+  R = got;
   Object.assign(V, {metric: R.metric, pool: R.pool, origins: R.origins, n: R.n});
   const sel = (k, label, o, text = x => x) => `<div><label>${label}</label><select class="form-select form-select-sm" data-v="${k}">${o.map(x => `<option value="${esc(x)}" ${String(x) === String(V[k] ?? "") ? "selected" : ""}>${esc(text(x))}</option>`).join("")}</select></div>`;
   const all = o => o.length > 1 ? [...o, ""] : o;
   $("#bar").innerHTML = (R.models.length > 2 ? sel("model", "模型", R.models, x => x === "全部" ? "全部模型平均" : x) : "") + sel("metric", "指标", R.metrics)
-    + (R.pools.length > 1 ? sel("pool", "样本池", R.pools) : "") + (R.origin_list.length > 1 ? sel("origins", "产地数", R.origin_list) : "") + sel("n", "比较时的标注数", R.nodes)
+    + (R.pools.length > 1 ? sel("pool", "样本池", R.pools) : "") + (R.origin_list.length > 1 ? sel("origins", "产地数", R.origin_list) : "")
     + sel("goal", "目标（占全部标注时）", [0.8, 0.85, 0.9, 0.95, 0.98], x => Math.round(x * 100) + "%")
     + (C.scenarios.length > 1 ? sel("scene", "查询场景", all(C.scenarios), x => x || "都显示") : "") + (C.starts.length > 1 ? sel("start", "起始选样", all(C.starts), x => x || "都显示") : "") + (C.semi.length > 1 ? sel("semi", "半监督", all(C.semi), x => x || "都显示") : "");
   $$("#bar [data-v]").forEach(s => s.onchange = () => {
@@ -295,6 +329,12 @@ async function refresh() {
     V[k] = ["pool", "origins", "n", "goal"].includes(k) ? +s.value : s.value;
     local ? draw() : refresh().catch(e => toast(e.message));
   });
+  const last = R.nodes.length - 1, setN = i => { i = Math.max(0, Math.min(last, i)); if (R.nodes[i] === V.n) return; V.n = R.nodes[i]; $("#n-r").value = i; $("#n-v").textContent = V.n; clearTimeout(refresh.wait); refresh.wait = setTimeout(() => refresh().catch(e => toast(e.message)), 180); };
+  refresh.setN = setN;
+  if ($("#n-r")) { $("#n-r").value = R.nodes.indexOf(R.n); $("#n-v").textContent = R.n; }
+  else $("#nbar").innerHTML = `<label for="n-r">比较时的标注数</label><button class="btn btn-icon btn-sm" data-n="-1" title="减少"><i class="ti ti-minus"></i></button><input type="range" class="form-range" id="n-r" min="0" max="${last}" value="${R.nodes.indexOf(R.n)}"><button class="btn btn-icon btn-sm" data-n="1" title="增加"><i class="ti ti-plus"></i></button><b><span id="n-v">${R.n}</span> 个</b>`;
+  $("#n-r").oninput = e => setN(+e.target.value);
+  $$("[data-n]").forEach(b => b.onclick = () => setN(+$("#n-r").value + +b.dataset.n));
   $("#info").textContent = `样本池 ${R.pool} 个，重复 ${R.repeats} 次。样本池全部标注时${M()}为 ${fmt(R.full)}，目标值 ${fmt(R.aim)}。`;
   if (!R.curves.length) $("#info").textContent = `取 ${R.origins} 个产地时，凑不够 ${R.pool} 个样品，这个组合没有计算，请换一个样本池或产地数。`;
   kpis();
@@ -323,7 +363,7 @@ function kpis() {
     + tile("ti-scale", "g", "达到目标时最多少标注", save ? `${save.saved} 个` : "—", save ? `${esc(fullName(save))} 标注 ${save.reach} 个就达到目标，随机要 ${save.reach + save.saved} 个` : "在已有的标注数范围内，没有方法比随机更早达到目标")
     + tile("ti-checks", "p", "显著好于随机的方法", tested ? `${sig} / ${tested}` : "—", R.repeats < R.need ? `重复 ${R.repeats} 次太少，校正后不可能显著；至少要重复 ${R.need} 次` : `标注 ${R.n} 个时，Holm 校正后 p 值小于 0.05`);
 }
-const shown = a => (!V.scene || a.scene === V.scene) && (!V.start || a.start === V.start);
+const shown = a => !V.hide.includes(a.strategy) && (!V.scene || a.scene === V.scene) && (!V.start || a.start === V.start);
 const shownSemi = a => shown(a) && (!V.semi || a.semi === V.semi);
 const label = a => stratName(a.strategy) + (V.scene ? "" : "｜" + a.scene) + (V.start ? "" : "｜" + a.start) + (a.semi !== "无" ? "＋" + a.semi : "");
 const colorOf = s => s === "随机" ? "#8b929c" : COLORS[(C.strategies.filter(x => x !== "随机").indexOf(s) + COLORS.length) % COLORS.length];
@@ -372,6 +412,7 @@ const statCols = [{t: "更好的次数", n: 1, f: r => r.win == null ? "—" : `
   {t: "校正后 p 值", n: 1, f: r => pval(r.p_adj) + (sigOf(r) ? `<span class="sig">显著</span>` : ""), v: r => r.p_adj}];
 const CELL = {s: v => v == null ? "—" : esc(v), v: v => fmt(v), d: v => signed(v), p: v => pval(v) + (v != null && v < 0.05 ? `<span class="sig">显著</span>` : ""), i: v => v ?? "—", m: v => fmt(v, 1)};
 const VIEW = {
+  play: v => { viewPlay(v); },
   hyp(v) {
     const link = [["curve", "学习曲线"], ["size", "样本规模的图"], ["combo", "组合比较的图"], ["semi", "半监督的图"]], cls = {支持: "ok", 部分支持: "part", 未得到支持: "no", 结果不一致: "part"};
     v.innerHTML = R.hyp.map((h, i) => `<section class="hyp"><h2 class="sec">${esc(h.title)}<span class="verdict ${cls[h.state] || ""}">${h.state}</span></h2><p>${esc(h.text)}${h.tables.length ? ` <a href="javascript:void 0" data-go="${link[i][0]}">看${link[i][1]}</a>` : ""}</p>`
@@ -380,14 +421,14 @@ const VIEW = {
     $$("[data-go]").forEach(a => a.onclick = () => { V.tab = a.dataset.go; draw(); });
   },
   curve(v) {
-    const cs = R.curves.filter(shownSemi);
-    v.innerHTML = `<div class="viewbar"><label class="form-check form-switch"><input class="form-check-input" type="checkbox" id="band" ${V.band ? "checked" : ""}><span class="form-check-label">显示 95% 置信区间</span></label><span class="note">鼠标停在线上会突出这条线，点下面的图例可以隐藏或显示某条线。</span></div><div class="chart" id="c1"></div><p class="note mb-0 mt-2">线为 ${R.repeats} 次重复的平均值，${V.band ? "浅色带为 95% 置信区间。" : "打开上面的开关可以看 95% 置信区间。"}虚线为样本池全部标注时的结果。</p>`;
+    const cs = R.curves.filter(shownSemi), hit = R.nodes.indexOf(R.n);
+    v.innerHTML = `<div class="viewbar"><label class="form-check form-switch"><input class="form-check-input" type="checkbox" id="band" ${V.band ? "checked" : ""}><span class="form-check-label">显示 95% 置信区间</span></label><span class="note">在图上点一个标注数，上面的数字和其他页都会跟着改成这个标注数。</span></div><div class="chart" id="c1"></div><p class="note mb-0 mt-2">线为 ${R.repeats} 次重复的平均值，${V.band ? "浅色带为 95% 置信区间。" : "打开上面的开关可以看 95% 置信区间。"}虚线为样本池全部标注时的结果。</p>`;
     $("#band").onchange = e => { V.band = e.target.checked; draw(); };
     const byName = {};
     cs.forEach(a => byName[label(a)] = a);
     const series = cs.flatMap((a, i) => {
       const col = colorOf(a.strategy), nm = label(a), main = {id: "m" + i, name: nm, type: "line", showSymbol: false, symbolSize: 6, data: a.n.map((x, j) => [x, a.mean[j]]), lineStyle: {width: a.strategy === "随机" ? 2 : 2.2, type: lineType(a)}, itemStyle: {color: col}, emphasis: {focus: "series", lineStyle: {width: 3.2}}, z: 3,
-        markLine: i ? undefined : {silent: true, symbol: "none", data: [{yAxis: R.full}], lineStyle: {color: "#b3372f", type: "dashed", width: 1}, label: {formatter: "全部标注", position: "insideEndBottom", color: "#b3372f"}}};
+        markLine: i ? undefined : {silent: true, symbol: "none", lineStyle: {color: "#b3372f", type: "dashed", width: 1}, label: {formatter: "全部标注", position: "insideEndBottom", color: "#b3372f"}, data: [{yAxis: R.full}, ...(hit > 0 ? [{xAxis: R.n, lineStyle: {color: "#8a6410", type: "solid", width: 1.2}, label: {formatter: `${R.n} 个`, position: "insideStartTop", color: "#8a6410", rotate: 0}}] : [])]}};
       if (!V.band) return [main];
       return [main, {id: "l" + i, name: nm, type: "line", stack: "b" + i, silent: true, symbol: "none", lineStyle: {opacity: 0}, data: a.n.map((x, j) => [x, a.low[j]]), z: 1},
         {id: "h" + i, name: nm, type: "line", stack: "b" + i, silent: true, symbol: "none", lineStyle: {opacity: 0}, areaStyle: {color: col, opacity: 0.13}, data: a.n.map((x, j) => [x, a.high[j] - a.low[j]]), z: 1}];
@@ -395,6 +436,12 @@ const VIEW = {
     const c = chart("c1", {tooltip: {...tip, formatter: ps => `标注 ${ps[0].value[0]} 个<br>` + ps.filter(p => String(p.seriesId).startsWith("m")).sort((a, b) => (b.value[1] - a.value[1]) * (R.higher ? 1 : -1)).map(p => { const a = byName[p.seriesName], i = a.n.indexOf(p.value[0]); return `${p.marker}${esc(p.seriesName)} <b>${fmt(p.value[1])}</b> <span style="color:#888">（${fmt(a.low[i])}–${fmt(a.high[i])}）</span>`; }).join("<br>")},
       xAxis: axis("标注数", {type: "value", min: R.nodes[0], max: R.nodes.at(-1)}), yAxis: yaxis(R.metric), series,
       ...(cs.length ? {} : {title: {text: "当前筛选下没有结果", left: "center", top: "middle", textStyle: {fontSize: 14, color: "#888"}}})});
+    c.getZr().on("click", e => {
+      const p = [e.offsetX, e.offsetY];
+      if (!c.containPixel("grid", p)) return;
+      const x = c.convertFromPixel({seriesIndex: 0}, p)[0];
+      refresh.setN(R.nodes.reduce((m, n, i) => Math.abs(n - x) < Math.abs(R.nodes[m] - x) ? i : m, 0));
+    });
     const vals = cs.flatMap(a => V.band ? [...a.low, ...a.high] : a.mean).concat(R.full).filter(x => x != null);
     if (vals.length) { const lo = Math.min(...vals), hi = Math.max(...vals), p = (hi - lo) * .05; c.setOption({yAxis: {min: +(lo - p).toFixed(2), max: +(hi + p).toFixed(2)}}); }
   },
@@ -425,14 +472,18 @@ const VIEW = {
     }
   },
   combo(v) {
-    const strat = C.strategies, cols = C.scenarios.flatMap(sc => C.starts.flatMap(b => C.semi.map(se => [sc, b, se])));
+    const strat = C.strategies.filter(s => !V.hide.includes(s)), cols = C.scenarios.flatMap(sc => C.starts.flatMap(b => C.semi.map(se => [sc, b, se])));
     const name = ([sc, b, se]) => [C.scenarios.length > 1 ? sc : "", C.starts.length > 1 ? b + "起始" : "", se === "无" ? "不加半监督" : se].filter(Boolean).join("\n");
     const data = [], val = [];
-    R.versus.forEach(r => { const x = cols.findIndex(c => c[0] === r.scene && c[1] === r.start && c[2] === r.semi), y = strat.indexOf(r.strategy); if (r.at != null && x >= 0) { data.push([x, y, r.at]); val.push(r.at); } });
+    const pool = R.versus.filter(r => r.at != null && strat.includes(r.strategy));
+    if (!pool.length) { v.innerHTML = empty("ti-filter-off", "没有选中任何策略，请在上面点亮至少一种。"); return; }
+    pool.forEach(r => { const x = cols.findIndex(c => c[0] === r.scene && c[1] === r.start && c[2] === r.semi), y = strat.indexOf(r.strategy); if (r.at != null && x >= 0) { data.push([x, y, r.at]); val.push(r.at); } });
     const best = R.higher ? Math.max(...val) : Math.min(...val);
-    const rank = R.versus.filter(r => r.at != null).sort((a, b) => (b.at - a.at) * (R.higher ? 1 : -1)).slice(0, 10);
-    v.innerHTML = `<h2 class="sec"><i class="ti ti-layout-grid"></i>标注 ${R.n} 个时各种组合的${M()}<span class="note fw-normal">颜色越深结果越好</span></h2><div class="chart" style="height:${130 + strat.length * 36}px" id="c4"></div><h2 class="sec mt-3"><i class="ti ti-trophy"></i>最好的 10 种组合</h2>` + table([...armCols, {t: R.metric, n: 1, f: r => fmt(r.at), best: r => r.at === best, v: r => r.at}, {t: "标准差", n: 1, f: r => fmt(r.sd), v: r => r.sd}, {t: "比随机好", n: 1, f: r => signed(r.diff), v: r => r.diff}, ...statCols], rank)
+    const rank = [...pool].sort((a, b) => (b.at - a.at) * (R.higher ? 1 : -1));
+    const rankTable = (rows, title) => `<h2 class="sec mt-3"><i class="ti ti-trophy"></i>${title}</h2>` + table([...armCols, {t: R.metric, n: 1, f: r => fmt(r.at), best: r => r.at === best, v: r => r.at}, {t: "标准差", n: 1, f: r => fmt(r.sd), v: r => r.sd}, {t: "比随机好", n: 1, f: r => signed(r.diff), v: r => r.diff}, ...statCols, {t: "达标需标注", n: 1, f: r => r.reach ?? "未达到", v: r => r.reach}], rows);
+    v.innerHTML = `<h2 class="sec"><i class="ti ti-layout-grid"></i>标注 ${R.n} 个时各种组合的${M()}<span class="note fw-normal">颜色越深结果越好</span></h2><div class="chart" style="height:${130 + strat.length * 36}px" id="c4"></div>` + (pool.length > 2 ? `<h2 class="sec mt-3"><i class="ti ti-filter"></i>框选组合<span class="note fw-normal">每条线是一种组合。在任意一根竖轴上按住拖动，选一段范围，下面的表只留下符合的组合；点一下竖轴取消。</span></h2><div class="chart" style="height:340px" id="c7"></div>` : "") + `<div id="rank">${rankTable(rank.slice(0, 10), rank.length > 10 ? "最好的 10 种组合" : "组合排名")}</div>`
       + `<p class="note mt-2 mb-0">加粗为最高结果。空白格表示该策略不能用于流式。组合较多时，排在前面的几种差别可能只是偶然，请结合标准差和 p 值判断。</p>`;
+    if (pool.length > 2) parallelPlot("c7", rank, on => { $("#rank").innerHTML = on ? rankTable(on, `选中的 ${on.length} 种组合`) : rankTable(rank.slice(0, 10), rank.length > 10 ? "最好的 10 种组合" : "组合排名"); });
     const lo = Math.min(...val), hi = Math.max(...val);
     chart("c4", {grid: {left: 190, right: 90, top: 12, bottom: 64}, tooltip: {formatter: p => `${esc(stratName(strat[p.value[1]]))}<br>${esc(name(cols[p.value[0]]).replaceAll("\n", "，"))}<br><b>${fmt(p.value[2])}</b>`},
       xAxis: {type: "category", data: cols.map(name), axisTick: {show: false}, axisLabel: {interval: 0, color: "#333"}}, yAxis: {type: "category", data: strat.map(stratName), inverse: true, axisTick: {show: false}, axisLabel: {color: "#333"}},
@@ -456,7 +507,22 @@ const VIEW = {
   }
 };
 function draw() {
-  if (!R) return;
+  if (!R || !$("#view")) return;
+  clearInterval(playTimer); playTimer = null; V.keys = null;
+  const {keys, ...keep} = V;
+  try { sessionStorage.setItem("view:" + V.id, JSON.stringify(keep)); } catch { }
+  const free = ["hyp", "play"].includes(V.tab);
+  $("#nbar").hidden = V.tab === "play";
+  $("#pills").hidden = free || C.strategies.length < 3;
+  $("#pills").innerHTML = `<span class="note">显示的策略</span>` + C.strategies.map(s => `<button class="pill ${V.hide.includes(s) ? "" : "on"}" data-s="${esc(s)}" title="点击显示或隐藏，双击只看这一种和随机"><i class="dot" style="background:${colorOf(s)}"></i>${esc(stratName(s))}</button>`).join("") + (V.hide.length ? `<button class="pill all" data-s="*">全部显示</button>` : "");
+  $$("#pills [data-s]").forEach(b => b.onclick = e => {
+    const s = b.dataset.s;
+    if (s === "*") V.hide = [];
+    else if (draw.last === s && Date.now() - draw.time < 350) V.hide = C.strategies.filter(x => x !== s && x !== "随机");
+    else V.hide = V.hide.includes(s) ? V.hide.filter(x => x !== s) : [...V.hide, s];
+    draw.last = s; draw.time = Date.now();
+    draw();
+  });
   charts.forEach(c => c.dispose()); charts = []; TB = [];
   $$("[data-tab]").forEach(a => a.classList.toggle("active", a.dataset.tab === V.tab));
   VIEW[V.tab]($("#view"));
@@ -470,7 +536,7 @@ function pageHelp() {
   <h2 class="sec"><i class="ti ti-target"></i>采样策略</h2>${table([{t: "类别", f: r => r.kind}, {t: "策略", f: r => `<b>${esc(r.name)}</b>`}, {t: "适用任务", f: r => r.tasks.replace(" ", "、")}, {t: "流式", f: r => r.stream ? "可以" : "不可以"}, {t: "做法", f: r => esc(r.desc)}], OPT.strategies, false)}
   <p class="note mt-2">委员会由固定的三个模型组成：分类为 ${OPT.committee.分类.join("、")}，回归为 ${OPT.committee.回归.join("、")}。</p>
   <h2 class="sec"><i class="ti ti-checks"></i>协同学习策略</h2><p>${Object.entries(OPT.starts).map(([k, v]) => `<b>${k}起始</b>：${v}`).join("<br>")}</p><p>${OPT.semi.filter(s => s.id !== "无").map(s => `<b>${s.id}</b>（${s.tasks.replace(" ", "、")}）：${esc(s.desc)}`).join("<br>")}</p>
-  <h2 class="sec"><i class="ti ti-chart-bar"></i>结果怎么看</h2><p><b>四个假设</b>：按假设列出结论、依据和对应的表。假设 2 先算每种方法比随机好多少，再检验样本池变大后这个差距是否变大。样本池不含测试集：共 600 个样品、测试集占 20% 时样本池是 480 个，共 400 个样品时是 320 个。<br><b>学习曲线</b>：横轴是已标注的样品数，纵轴是测试集上的成绩，曲线越早升高越好。<br><b>与随机对比</b>：同样标注数下比随机好多少，以及达到目标成绩要标注多少个。p 值用 Wilcoxon 符号秩检验，并在同组策略之间做 Holm 校正。<br><b>样本池与产地数</b>：样本池大小或产地数变化时，主动学习的优势怎么变。<br><b>组合比较</b>：各种场景、起始和半监督组合放在一起比较。<br><b>半监督与冷启动</b>：加半监督、换起始选样各带来多少提高。</p>
+  <h2 class="sec"><i class="ti ti-chart-bar"></i>结果怎么看</h2><p><b>四个假设</b>：按假设列出结论、依据和对应的表。假设 2 先算每种方法比随机好多少，再检验样本池变大后这个差距是否变大。样本池不含测试集：共 600 个样品、测试集占 20% 时样本池是 480 个，共 400 个样品时是 320 个。<br><b>学习曲线</b>：横轴是已标注的样品数，纵轴是测试集上的成绩，曲线越早升高越好。<br><b>与随机对比</b>：同样标注数下比随机好多少，以及达到目标成绩要标注多少个。p 值用 Wilcoxon 符号秩检验，并在同组策略之间做 Holm 校正。<br><b>样本池与产地数</b>：样本池大小或产地数变化时，主动学习的优势怎么变。<br><b>组合比较</b>：各种场景、起始和半监督组合放在一起比较。<br><b>半监督与冷启动</b>：加半监督、换起始选样各带来多少提高。<br><b>挑样过程</b>：一轮一轮回放两种方法各挑了哪些样品，可以看出方法之间差在哪里。<br><b>比较实验</b>：在实验列表里勾选两个以上的实验，可以把曲线、结果和设置放在一起看。</p>
   <h2 class="sec"><i class="ti ti-book"></i>开源来源</h2><p class="mb-0">界面使用 Tabler（MIT 许可），图表使用 Apache ECharts（Apache-2.0 许可），典型聚类、不确定性分数、投票熵和流式预算控制使用 scikit-activeml（BSD-3-Clause 许可），模型使用 scikit-learn（BSD-3-Clause 许可）。</p></div>`;
 }
 function pageLocal() {
@@ -488,15 +554,15 @@ function pageLocal() {
 
 function env(text, kind) { $("#env").className = "env " + (kind || ""); $("#env").innerHTML = `<span class="dot"></span>${text}`; }
 async function route() {
-  clearTimeout(timer);
+  clearTimeout(timer); clearInterval(playTimer); playTimer = null;
   closeModal();
   charts.forEach(c => c.dispose()); charts = []; TB = [];
   const [p, id, from] = (location.hash.slice(1) || "data").split("/");
-  $$("#nav a").forEach(a => a.classList.toggle("active", a.hash === "#" + (p === "run" ? "runs" : p)));
+  $$("#nav a").forEach(a => a.classList.toggle("active", a.hash === "#" + (["run", "cmp"].includes(p) ? "runs" : p)));
   try {
     OPT ??= await api("/api/options");
     if (window.LOCAL) env(`本地版 · ${OPT.cpu} 核`, "ok");
-    await ({data: pageData, new: () => pageNew(id, from), runs: pageRuns, run: () => pageRun(id), help: pageHelp, local: pageLocal}[p] || pageData)();
+    await ({data: pageData, new: () => pageNew(id, from), runs: pageRuns, run: () => pageRun(id), cmp: () => pageCompare(id), help: pageHelp, local: pageLocal}[p] || pageData)();
     scrollTo(0, 0);
   } catch (e) { toast(e.message); }
 }

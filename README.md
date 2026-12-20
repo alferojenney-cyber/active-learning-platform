@@ -16,3 +16,5 @@
 ## 开源组件
 
 Tabler（MIT），Apache ECharts（Apache-2.0），Pyodide（MPL-2.0），scikit-activeml（BSD-3-Clause），scikit-learn（BSD-3-Clause）。各组件的许可文本在 `static/vendor` 和 `pyodide` 目录。
+
+结果页的交互参考了 TensorFlow Playground、Aim、trackio、optuna-dashboard、HiPlot、Embedding Atlas、Active_Learning_Visualization_Demo 的做法，代码为自行编写。

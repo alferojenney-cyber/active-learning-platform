@@ -69,6 +69,7 @@ const WEB = (() => {
     const path = u.pathname.replace(/^.*\/api/, "");
     const key = (path.match(/^\/runs\/([\w-]+)/) || [])[1];
     if (key && running[key] && (path.endsWith("/stop") || method === "DELETE")) running[key].cancel();
+    if (key && running[key] && path.endsWith("/live")) return running[key].live();
     let raw = body;
     if (body instanceof FormData) {
       const f = body.get("file");
@@ -83,9 +84,17 @@ const WEB = (() => {
   async function start(key) {
     const pool = [], rows = [], picks = [], t0 = Date.now();
     let next = 0, done = 0, stopped = false, last = 0;
-    running[key] = {cancel() { stopped = true; pool.forEach(p => p.w.terminate()); delete running[key]; }};
+    const sums = {};
+    running[key] = {live: () => ({curves: []}), cancel() { stopped = true; pool.forEach(p => p.w.terminate()); delete running[key]; }};
     const {cfg, units, npz} = await main.call({op: "units", key});
     const n = Math.max(1, Math.min(cfg.workers, cpu, units.length));
+    const metric = cfg.task === "分类" ? "准确率" : "R2", pool0 = cfg.pools.at(-1), org0 = (cfg.origins.length ? cfg.origins : [0]).at(-1), per = cfg.models.length * cfg.starts.length;
+    const add = r => r.forEach(x => {
+      if (x.半监督 !== "无" || x.策略 === "全部标注" || x.样本池 !== pool0 || x.产地数 !== org0) return;
+      const t = sums[[x.场景, x.策略, x.标注数]] ??= {scene: x.场景, strategy: x.策略, n: x.标注数, sum: 0, c: 0};
+      t.sum += x[metric]; t.c++;
+    });
+    if (running[key]) running[key].live = () => ({metric, pool: pool0, origins: org0, curves: Object.values(sums).sort((a, b) => a.n - b.n).map(t => ({scene: t.scene, strategy: t.strategy, n: t.n, mean: t.sum / t.c, reps: t.c / per}))});
     const end = async error => {
       if (stopped) return;
       stopped = true;
@@ -105,7 +114,7 @@ const WEB = (() => {
       await p.call({op: "load", cfg: JSON.stringify(cfg), dataset: cfg.dataset, npz: npz.slice()});
       while (!stopped && next < units.length) {
         const [r, k] = await p.call({op: "unit", unit: units[next++]});
-        rows.push(...r); picks.push(...k); done++;
+        rows.push(...r); picks.push(...k); add(r); done++;
         if (Date.now() - last > 1500 || done === units.length) { last = Date.now(); main.call({op: "progress", key, done, seconds: (Date.now() - t0) / 1000}); }
       }
     };
