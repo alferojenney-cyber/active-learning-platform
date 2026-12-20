@@ -146,7 +146,7 @@ async function pageNew(ds, from) {
   const sel = (id, label, o, v) => `<div><label>${label}</label><select class="form-select" id="${id}">${o.map(x => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></div>`;
   const pv = (k, d) => P && P[k] != null ? (Array.isArray(P[k]) ? P[k].join(", ") : P[k]) : d;
   const cpuDef = Math.max(1, Math.min(OPT.cpu - (window.LOCAL ? 2 : 0), window.LOCAL ? 64 : 6));
-  main.innerHTML = head("新建实验", P ? `<a class="btn" href="#run/${from}"><i class="ti ti-arrow-left"></i>回到原实验</a>` : "", P ? `已填入“${esc(P.name)}”的全部设置，可以修改后再运行。` : "选好方法和设置，底部会显示要计算多少组。可以多选，一次比较多种方法。") + `<div class="card" id="form">
+  main.innerHTML = head("新建实验", (P ? `<a class="btn" href="#run/${from}"><i class="ti ti-arrow-left"></i>回到原实验</a>` : "") + `<button class="btn btn-outline-primary" id="four"><i class="ti ti-list-check"></i>按 4 个假设填好设置</button>`, P ? `已填入“${esc(P.name)}”的全部设置，可以修改后再运行。` : "选好方法和设置，底部会显示要计算多少组。可以多选，一次比较多种方法。") + `<div class="card" id="form">
     <div class="row-form">${rowT("ti-database", "数据与任务")}<div class="nums">
       <div><label>数据</label><select class="form-select" id="ds">${list.map(d => `<option value="${d.id}" ${d.id === ds ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></div>
       <div><label>任务</label><select class="form-select" id="task"></select></div>
@@ -215,6 +215,19 @@ async function pageNew(ds, from) {
   $("#task").onchange = () => { fillTask(); plan(); };
   $("#form").addEventListener("input", () => { room(); plan(); });
   $$("[data-all],[data-none]").forEach(a => a.onclick = e => { e.preventDefault(); $$(`[name=${a.dataset.all || a.dataset.none}]`).forEach(i => { if (!i.disabled) i.checked = !!a.dataset.all; }); plan(); });
+  $("#four").onclick = () => {
+    const d = cur(), sizes = Object.values(d.groups).sort((a, b) => a - b), total = sizes.length, ratio = +$("#test_ratio").value;
+    const space = o => (o ? sizes.slice(0, o) : [d.samples]).reduce((t, v) => t + v - Math.max(1, Math.round(v * ratio)), 0), ten = v => Math.floor(v / 10) * 10;
+    const orgs = total > 3 ? [Math.max(2, Math.round(total * .4)), Math.round(total * .7), total] : [], most = space(total);
+    const pools = [...new Set([...(orgs.length ? [ten(space(orgs[0]))] : []), ten(most * 2 / 3), most])].filter(v => v > 0).sort((a, b) => a - b);
+    fillTask();
+    $$("[name=scenarios]").forEach(i => i.checked = true);
+    $$("[name=starts]").forEach(i => i.checked = i.value === "聚类");
+    $("#pools").value = pools.join(", "); $("#origins").value = orgs.join(", ");
+    $("#n_max").value = Math.min(150, ten(pools[0])); $("#repeats").value = Math.max(10, +$("#repeats").value || 0);
+    room(); plan();
+    toast(`已填好：池式和流式、${on("strategies").length} 种策略、样本池 ${pools.join("、")} 个${orgs.length ? `、产地 ${orgs.join("、")} 个` : ""}、加与不加半监督。可以再改，然后点“开始运行”。`, "success");
+  };
   $("#go").onclick = e => guard(e.currentTarget, "正在提交", async () => { const r = await api("/api/runs", collect()); location.hash = "#run/" + r.id; });
   fillDs(); plan();
 }
@@ -257,9 +270,9 @@ async function pageRun(id) {
     if (run) timer = setTimeout(() => location.hash === "#run/" + id && pageRun(id), 1500);
     return;
   }
-  if (V.id !== id) V = {id, model: "全部", goal: 0.95, tab: "curve", scene: config.scenarios[0], start: config.starts[0], semi: "无", band: false};
+  if (V.id !== id) V = {id, model: "全部", goal: 0.95, tab: "hyp", scene: config.scenarios[0], start: config.starts[0], semi: "无", band: false};
   R = null;
-  const tabs = [["curve", "ti-chart-line", "学习曲线"], ["versus", "ti-chart-bar", "与随机对比"], ["size", "ti-arrows-shuffle", "样本池与产地数"], ["combo", "ti-layout-grid", "组合比较"], ["semi", "ti-checks", "半监督与冷启动"]];
+  const tabs = [["hyp", "ti-list-check", "四个假设"], ["curve", "ti-chart-line", "学习曲线"], ["versus", "ti-chart-bar", "与随机对比"], ["size", "ti-arrows-shuffle", "样本池与产地数"], ["combo", "ti-layout-grid", "组合比较"], ["semi", "ti-checks", "半监督与冷启动"]];
   main.innerHTML = head(title, `${again}<button class="btn btn-primary" id="xls"><i class="ti ti-download"></i>导出 Excel</button>`, `${sub} · 用时 ${dur(s.seconds)}`)
     + `<div class="kpis" id="kpis"></div><div class="card"><div class="card-body pb-2"><div class="bar" id="bar"></div><div class="note mt-2" id="info"></div></div>
     <div class="tabs" id="tabs">${tabs.map(([k, i, t]) => `<a data-tab="${k}"><i class="ti ${i}"></i>${t}</a>`).join("")}</div>
@@ -357,7 +370,15 @@ const armCols = [{t: "采样策略", f: r => esc(stratName(r.strategy)), v: r =>
 const M = () => /^[A-Z]/.test(R.metric) ? ` ${R.metric} ` : R.metric;
 const statCols = [{t: "更好的次数", n: 1, f: r => r.win == null ? "—" : `${r.win}/${r.reps}`, v: r => r.win}, {t: "p 值", n: 1, f: r => pval(r.p), v: r => r.p},
   {t: "校正后 p 值", n: 1, f: r => pval(r.p_adj) + (sigOf(r) ? `<span class="sig">显著</span>` : ""), v: r => r.p_adj}];
+const CELL = {s: v => v == null ? "—" : esc(v), v: v => fmt(v), d: v => signed(v), p: v => pval(v) + (v != null && v < 0.05 ? `<span class="sig">显著</span>` : ""), i: v => v ?? "—", m: v => fmt(v, 1)};
 const VIEW = {
+  hyp(v) {
+    const link = [["curve", "学习曲线"], ["size", "样本规模的图"], ["combo", "组合比较的图"], ["semi", "半监督的图"]], cls = {支持: "ok", 部分支持: "part", 未得到支持: "no", 结果不一致: "part"};
+    v.innerHTML = R.hyp.map((h, i) => `<section class="hyp"><h2 class="sec">${esc(h.title)}<span class="verdict ${cls[h.state] || ""}">${h.state}</span></h2><p>${esc(h.text)}${h.tables.length ? ` <a href="javascript:void 0" data-go="${link[i][0]}">看${link[i][1]}</a>` : ""}</p>`
+      + h.tables.map(t => (h.tables.length > 1 ? `<h3 class="tt">${esc(t.name.slice(4))}</h3>` : "") + table(t.cols.map(([name, k], c) => ({t: esc(name), n: k !== "s", f: r => CELL[k](r[c]), v: r => k === "i" && typeof r[c] === "string" ? null : r[c]})), t.rows)).join("") + `</section>`).join("")
+      + `<p class="note mb-0">“支持”指全部方法都显著更好，“部分支持”指一部分方法显著更好、没有方法显著变差，“结果不一致”指有的显著更好、有的显著变差，“未得到支持”指没有方法显著更好。p 值用 Wilcoxon 符号秩检验，除“与第二名比的 p 值”外都做了 Holm 校正。上方的模型、指标、样本池、产地数和标注数改变后，这里会重新计算；导出的 Excel 前几张表就是这一页。</p>`;
+    $$("[data-go]").forEach(a => a.onclick = () => { V.tab = a.dataset.go; draw(); });
+  },
   curve(v) {
     const cs = R.curves.filter(shownSemi);
     v.innerHTML = `<div class="viewbar"><label class="form-check form-switch"><input class="form-check-input" type="checkbox" id="band" ${V.band ? "checked" : ""}><span class="form-check-label">显示 95% 置信区间</span></label><span class="note">鼠标停在线上会突出这条线，点下面的图例可以隐藏或显示某条线。</span></div><div class="chart" id="c1"></div><p class="note mb-0 mt-2">线为 ${R.repeats} 次重复的平均值，${V.band ? "浅色带为 95% 置信区间。" : "打开上面的开关可以看 95% 置信区间。"}虚线为样本池全部标注时的结果。</p>`;
@@ -449,7 +470,7 @@ function pageHelp() {
   <h2 class="sec"><i class="ti ti-target"></i>采样策略</h2>${table([{t: "类别", f: r => r.kind}, {t: "策略", f: r => `<b>${esc(r.name)}</b>`}, {t: "适用任务", f: r => r.tasks.replace(" ", "、")}, {t: "流式", f: r => r.stream ? "可以" : "不可以"}, {t: "做法", f: r => esc(r.desc)}], OPT.strategies, false)}
   <p class="note mt-2">委员会由固定的三个模型组成：分类为 ${OPT.committee.分类.join("、")}，回归为 ${OPT.committee.回归.join("、")}。</p>
   <h2 class="sec"><i class="ti ti-checks"></i>协同学习策略</h2><p>${Object.entries(OPT.starts).map(([k, v]) => `<b>${k}起始</b>：${v}`).join("<br>")}</p><p>${OPT.semi.filter(s => s.id !== "无").map(s => `<b>${s.id}</b>（${s.tasks.replace(" ", "、")}）：${esc(s.desc)}`).join("<br>")}</p>
-  <h2 class="sec"><i class="ti ti-chart-bar"></i>结果怎么看</h2><p><b>学习曲线</b>：横轴是已标注的样品数，纵轴是测试集上的成绩，曲线越早升高越好。<br><b>与随机对比</b>：同样标注数下比随机好多少，以及达到目标成绩要标注多少个。p 值用 Wilcoxon 符号秩检验，并在同组策略之间做 Holm 校正。<br><b>样本池与产地数</b>：样本池大小或产地数变化时，主动学习的优势怎么变。<br><b>组合比较</b>：各种场景、起始和半监督组合放在一起比较。<br><b>半监督与冷启动</b>：加半监督、换起始选样各带来多少提高。</p>
+  <h2 class="sec"><i class="ti ti-chart-bar"></i>结果怎么看</h2><p><b>四个假设</b>：按假设列出结论、依据和对应的表。假设 2 先算每种方法比随机好多少，再检验样本池变大后这个差距是否变大。样本池不含测试集：共 600 个样品、测试集占 20% 时样本池是 480 个，共 400 个样品时是 320 个。<br><b>学习曲线</b>：横轴是已标注的样品数，纵轴是测试集上的成绩，曲线越早升高越好。<br><b>与随机对比</b>：同样标注数下比随机好多少，以及达到目标成绩要标注多少个。p 值用 Wilcoxon 符号秩检验，并在同组策略之间做 Holm 校正。<br><b>样本池与产地数</b>：样本池大小或产地数变化时，主动学习的优势怎么变。<br><b>组合比较</b>：各种场景、起始和半监督组合放在一起比较。<br><b>半监督与冷启动</b>：加半监督、换起始选样各带来多少提高。</p>
   <h2 class="sec"><i class="ti ti-book"></i>开源来源</h2><p class="mb-0">界面使用 Tabler（MIT 许可），图表使用 Apache ECharts（Apache-2.0 许可），典型聚类、不确定性分数、投票熵和流式预算控制使用 scikit-activeml（BSD-3-Clause 许可），模型使用 scikit-learn（BSD-3-Clause 许可）。</p></div>`;
 }
 function pageLocal() {
