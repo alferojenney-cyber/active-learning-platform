@@ -13,24 +13,25 @@ function hypName(rows) {
 const hypHigh = n => 118 + n * 40;
 const plus = v => { const t = v.toFixed(3); return +t === 0 ? "0.000" : (v > 0 ? "+" : "") + t; };
 const thin = () => innerWidth < 760;
-const side = names => ({type: "category", inverse: true, data: names, axisTick: {show: false}, axisLine: {show: false}, axisLabel: {color: "#333", fontSize: thin() ? 12 : 15, ...(thin() ? {width: 128, overflow: "break", lineHeight: 15, formatter: v => v.replaceAll("｜", "\n")} : {})}});
+const side = names => ({type: "category", inverse: true, triggerEvent: true, data: names, axisTick: {show: false}, axisLine: {show: false}, axisLabel: {color: "#333", fontSize: thin() ? 12 : 15, ...(thin() ? {width: 128, overflow: "break", lineHeight: 15, formatter: v => v.replaceAll("｜", "\n")} : {})}});
 const under = (name, o = {}) => ({type: "value", name, nameLocation: "middle", nameGap: 34, nameTextStyle: {color: "#333"}, axisLabel: {color: "#333"}, splitLine: {lineStyle: {color: "#f0f2f5"}}, ...o});
 const keyBar = `<div class="legendbar"><span><i style="background:#1f5f8b"></i>显著更好</span><span><i style="background:#8fb6d1"></i>不显著</span><span><i style="background:#c4574d"></i>显著更差</span></div>`;
 
-function gainBars(id, names, vals, ps, axisName, file) {
+const pickRow = (names, rows) => p => armOf(rows[p.componentType === "yAxis" ? names.indexOf(p.value) : p.dataIndex]);
+function gainBars(id, names, vals, ps, axisName, file, rows) {
   const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), pad = (hi - lo || 1) * (thin() ? .5 : .24);
-  chart(id, {grid: {left: 8, right: 24, top: 34, bottom: 46, containLabel: true},
+  chart(id, {pick: pickRow(names, rows), grid: {left: 8, right: 24, top: 34, bottom: 46, containLabel: true},
     tooltip: {trigger: "axis", axisPointer: {type: "shadow"}, confine: true, formatter: a => { const i = a[0].dataIndex; return `${esc(names[i])}<br>${esc(axisName)} <b>${plus(vals[i])}</b><br>校正后 p 值 ${pval(ps[i])}`; }},
     xAxis: under(axisName, {min: lo < 0 ? +(lo - pad).toFixed(3) : 0, max: +(hi + pad).toFixed(3), axisLabel: {color: "#333", hideOverlap: true, showMinLabel: lo >= 0, showMaxLabel: false, formatter: v => +v.toFixed(3)}}), yAxis: side(names),
     series: [{type: "bar", barMaxWidth: 24, markLine: {silent: true, symbol: "none", label: {show: false}, lineStyle: {color: "#6b7785", type: "solid", width: 1}, data: [{xAxis: 0}]},
       data: vals.map((v, i) => ({value: v, itemStyle: {color: tone(v, ps[i]), borderRadius: v < 0 ? [4, 0, 0, 4] : [0, 4, 4, 0]}, label: {show: true, position: v < 0 ? "left" : "right", fontSize: 15, color: "#333", formatter: plus(v)}}))}]}, file);
 }
 
-function needDots(id, names, from, to, fromName, toName, file) {
+function needDots(id, names, from, to, fromName, toName, file, rows) {
   const last = R.nodes.at(-1), ok = v => typeof v === "number", at = v => ok(v) ? v : null, show = v => ok(v) ? v + " 个" : "未达到";
   const dot = (name, xs, color, z) => ({name, type: "scatter", symbolSize: 14, z, itemStyle: {color, borderColor: "#fff", borderWidth: 1.5}, data: xs.map((v, i) => [at(v), i])});
   const gap = from.map((v, i) => ok(v) && ok(to[i]) ? [Math.min(v, to[i]), Math.abs(v - to[i])] : [0, 0]);
-  chart(id, {grid: {left: 8, right: 92, top: 34, bottom: 46, containLabel: true}, legendAlways: true,
+  chart(id, {pick: pickRow(names, rows), grid: {left: 8, right: 92, top: 34, bottom: 46, containLabel: true}, legendAlways: true,
     tooltip: {trigger: "axis", axisPointer: {type: "shadow"}, confine: true, formatter: a => { const i = a[0].dataIndex; return `${esc(names[i])}<br>${toName} <b>${show(to[i])}</b><br>${fromName} <b>${show(from[i])}</b>`; }},
     xAxis: under("达到目标所需的标注数", {min: 0, max: last}), yAxis: side(names),
     series: [{type: "bar", stack: "g", silent: true, barWidth: 5, itemStyle: {color: "transparent"}, data: gap.map(g => g[0])},
@@ -43,15 +44,16 @@ function hypPlots(i, h) {
   const t = h.tables, idOf = n => OPT.strategies.find(s => s.name === n)?.id;
   if (i === 0) {
     const r = t[0].rows, n = r.map(hypName(r));
-    gainBars("h1a", n, r.map(x => x[6]), r.map(x => x[7]), `标注 ${R.n} 个时${M()}比随机好`, "假设1 比随机好多少");
-    needDots("h1b", n, r.map(x => x[11]), r.map(x => x[10]), "随机", "主动学习", "假设1 达到目标所需标注数");
+    gainBars("h1a", n, r.map(x => x[6]), r.map(x => x[7]), `标注 ${R.n} 个时${M()}比随机好`, "假设1 比随机好多少", r);
+    needDots("h1b", n, r.map(x => x[11]), r.map(x => x[10]), "随机", "主动学习", "假设1 达到目标所需标注数", r);
+    twin("h1a", "h1b");
   }
   if (i === 1) {
     const r = t[0].rows, n = r.map(hypName(r)), k = t[0].cols.length - 7, xs = t[0].cols.slice(4, 4 + k).map(([c]) => c.match(/\d+/)[0]);
     const scenes = [...new Set(r.map(x => x[1]))];
-    chart("h2a", {tooltip: tip, xAxis: axis("样本池大小", {type: "category", data: xs}), yAxis: yaxis(M() + "比随机好"),
+    chart("h2a", {pick: p => armOf(r[p.seriesIndex]), tooltip: tip, xAxis: axis("样本池大小", {type: "category", data: xs}), yAxis: yaxis(M() + "比随机好"),
       series: r.map((x, j) => ({name: n[j], type: "line", symbolSize: 8, emphasis: {focus: "series"}, data: x.slice(4, 4 + k), itemStyle: {color: colorOf(idOf(x[0]))}, lineStyle: {type: scenes.indexOf(x[1]) ? "dashed" : "solid"}}))}, "假设2 样本规模").setOption({legend: {itemWidth: 36}});
-    gainBars("h2b", n, r.map(x => x[4 + k]), r.map(x => x[6 + k]), `样本池从 ${xs[0]} 个增加到 ${xs.at(-1)} 个，优势的变化`, "假设2 优势的变化");
+    gainBars("h2b", n, r.map(x => x[4 + k]), r.map(x => x[6 + k]), `样本池从 ${xs[0]} 个增加到 ${xs.at(-1)} 个，优势的变化`, "假设2 优势的变化", r);
   }
   if (i === 2) {
     const b = t.find(x => x.name.includes("排名")), all = b.rows, top = all.slice(0, 10), name = hypName(all), k = b.cols.length - 6;
@@ -60,15 +62,16 @@ function hypPlots(i, h) {
       const order = all.map(r => r[6 + c]).sort((p, q) => R.higher ? q - p : p - q);
       top.forEach((r, y) => { const at = order.indexOf(r[6 + c]); data.push({value: [c, y, at + 1, r[6 + c]], label: {show: true, fontSize: 16, color: at < all.length * .25 ? "#fff" : "#222", fontWeight: at ? 400 : 700, formatter: fmt(r[6 + c])}}); });
     }
-    chart("h3a", {grid: {left: 8, right: 8, top: 34, bottom: 8, containLabel: true}, tooltip: {confine: true, formatter: p => `${esc(name(top[p.value[1]]))}<br>${xs[p.value[0]].replace("\n", "，")}<br>${M()} <b>${fmt(p.value[3])}</b>，第 ${p.value[2]} 名`},
+    chart("h3a", {pick: p => armOf(p.componentType === "yAxis" ? top[top.findIndex(r => p.value.startsWith(name(r) + "（平均"))] : top[p.value[1]]), grid: {left: 8, right: 8, top: 34, bottom: 8, containLabel: true}, tooltip: {confine: true, formatter: p => `${esc(name(top[p.value[1]]))}<br>${xs[p.value[0]].replace("\n", "，")}<br>${M()} <b>${fmt(p.value[3])}</b>，第 ${p.value[2]} 名`},
       xAxis: {type: "category", data: xs, axisTick: {show: false}, axisLine: {show: false}, axisLabel: {interval: 0, color: "#333", lineHeight: 21}}, yAxis: side(top.map(r => `${name(r)}（平均第 ${r[4].toFixed(1)} 名）`)),
       visualMap: {show: false, dimension: 2, min: 1, max: all.length, inRange: {color: ["#1f5f8b", "#9cc3dc", "#f3f7fa"]}},
       series: [{type: "heatmap", itemStyle: {borderColor: "#fff", borderWidth: 2, borderRadius: 4}, emphasis: {itemStyle: {borderColor: "#c69214", borderWidth: 2}}, data}]}, "假设3 组合排名");
   }
   if (i === 3) {
     const r = t[0].rows, n = r.map(hypName(r));
-    gainBars("h4a", n, r.map(x => x[4]), r.map(x => x[6]), `标注 ${R.n} 个时${M()}比不加半监督好`, "假设4 比不加半监督好多少");
-    needDots("h4b", n, r.map(x => x[7]), r.map(x => x[8]), "不加半监督", "加半监督", "假设4 达到目标所需标注数");
+    gainBars("h4a", n, r.map(x => x[4]), r.map(x => x[6]), `标注 ${R.n} 个时${M()}比不加半监督好`, "假设4 比不加半监督好多少", r);
+    needDots("h4b", n, r.map(x => x[7]), r.map(x => x[8]), "不加半监督", "加半监督", "假设4 达到目标所需标注数", r);
+    twin("h4a", "h4b");
   }
 }
 

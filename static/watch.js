@@ -47,8 +47,11 @@ function finished(r) {
 function paintBusy() {
   const run = W.run || [], done = run.reduce((t, r) => t + r.done, 0), all = run.reduce((t, r) => t + r.total, 0), pct = all ? Math.floor(100 * done / all) : 0;
   const one = run.length === 1 ? run[0] : null;
-  $("#busy").innerHTML = (run.length ? `<a class="job" href="${one ? "#run/" + one.id : "#runs"}" title="${esc(one ? one.name : run.map(r => r.name).join("、"))}"><span class="ring" style="--p:${pct}"></span><span class="jt">${one ? `正在跑：${esc(one.name)}` : `${run.length} 个实验正在跑`}</span><b>${pct}%</b></a>` : "")
+  $("#busy").innerHTML = (run.length ? `<a class="job" href="${one ? "#run/" + one.id : "#runs"}" ><span class="ring" style="--p:${pct}"></span><span class="jt">${one ? `正在跑：${esc(one.name)}` : `${run.length} 个实验正在跑`}</span><b>${pct}%</b></a>` : "")
     + W.fin.slice(-1).map(r => `<a class="job ${r.state === "完成" ? "ok" : "bad"}" href="#run/${r.id}" title="${esc(r.name)}"><i class="ti ${r.state === "完成" ? "ti-circle-check" : "ti-alert-triangle"}"></i><span class="jt">${esc(r.name)}</span><b>${r.state === "完成" ? "跑完了" : "出错了"}</b></a>`).join("");
+  if ($("#jobcard")) jobCard(true);
   document.title = (W.flag ? `【${W.flag}】` : run.length ? `${pct}% ` : "") + TITLE;
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && W.flag) { W.flag = ""; paintBusy(); } });
+document.getElementById("busy").onmouseenter = () => jobCard(true);
+document.getElementById("busy").onmouseleave = () => jobCard(false);

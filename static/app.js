@@ -112,7 +112,7 @@ async function pageData() {
     await api("/api/datasets", {name: $("#ds-name").value, spectra: src("spectra"), content: src("content")});
     await pageData(); toast("导入完成，请看卡片里的检查结果", "success");
   });
-  $$("[data-del]").forEach(b => b.onclick = () => confirm("删除这份数据？用它做过的实验结果不受影响。") && guard(b, "", async () => { await api("/api/datasets/" + b.dataset.del, null, "DELETE"); pageData(); }));
+  $$("[data-del]").forEach(b => b.onclick = async () => await ask("删除这份数据？用它做过的实验结果不受影响。", "删除") && guard(b, "", async () => { await api("/api/datasets/" + b.dataset.del, null, "DELETE"); pageData(); }));
   $$("[data-pv]").forEach(b => b.onclick = () => preview(ds.find(d => d.id === b.dataset.pv)).catch(e => { closeModal(); toast(e.message); }));
 }
 async function preview(d) {
@@ -175,7 +175,7 @@ async function pageNew(ds, from) {
       ${num("n_start", "起始标注数", pv("n_start", 20), 'type="number"')}${num("batch", "每轮标注数", pv("batch", 10), 'type="number"')}${num("n_max", "最多标注数", pv("n_max", 150), 'type="number"')}
       ${num("test_ratio", "测试集比例", pv("test_ratio", 0.2), 'type="number" step="0.05"')}${num("repeats", "重复次数", pv("repeats", 10), 'type="number"')}${sel("split", "测试集划分", ["每次重划", "固定"], pv("split", "每次重划"))}${num("seed", "随机种子", pv("seed", 0), 'type="number"')}</div></div>
     <div class="row-form">${rowT("ti-chart-area-line", "光谱处理与计算")}<div class="nums">${sel("pre", "散射校正", ["无", "SNV"], pv("pre", "无"))}${sel("scale", "缩放", ["中心化", "标准化"], pv("scale", "中心化"))}${num("pca", "主成分数", pv("pca", 20), 'type="number"')}${num("semi_keep", "自动标签保留比例", pv("semi_keep", 0.5), 'type="number" step="0.1"')}${num("workers", window.LOCAL ? "同时使用的 CPU 核数" : "同时计算的线程数", Math.min(pv("workers", cpuDef), OPT.cpu), 'type="number"')}</div></div>
-    <div class="runbar"><div><div class="note">这次要计算</div><div class="big" id="plan-n">—</div></div><div class="note flex-fill" id="plan"></div><button class="btn btn-primary btn-lg" id="go"><i class="ti ti-player-play"></i>开始运行</button></div></div>`;
+    <div class="runbar"><div><div class="note">这次要计算</div><div class="big" id="plan-n">—</div></div><div class="note" id="plan"></div><div class="asks" id="asks"></div><button class="btn btn-primary btn-lg" id="go"><i class="ti ti-player-play"></i>开始运行</button></div></div>`;
   const cur = () => list.find(d => d.id === $("#ds").value);
   let first = true;
   const fillTask = () => {
@@ -216,27 +216,44 @@ async function pageNew(ds, from) {
   const plan = () => { clearTimeout(wait); wait = setTimeout(async () => {
     try {
       const q = collect(), r = await api("/api/check", q);
-      $("#plan-n").textContent = `${r.total} 组`;
+      $("#plan-n").textContent = `${r.total} 组`; asks(q);
       const est = rate ? dur(rate * r.total / Math.max(1, Math.min(q.workers, r.total))) : null;
       $("#plan").innerHTML = [est ? `约需 ${est}` : "",
         r.skipped.length ? "样品不够，自动跳过：" + r.skipped.map(([p, o]) => `${o} 个产地配 ${p} 个样品`).join("，") : ""].filter(Boolean).join("<br>");
       $("#go").disabled = false;
-    } catch (e) { if ($("#plan")) { $("#plan-n").textContent = "—"; $("#plan").innerHTML = `<span class="text-danger"><i class="ti ti-alert-triangle"></i> ${esc(e.message)}</span>`; $("#go").disabled = true; } }
+    } catch (e) { if ($("#plan")) { $("#plan-n").textContent = "—"; $("#asks").innerHTML = ""; $("#plan").innerHTML = `<span class="text-danger"><i class="ti ti-alert-triangle"></i> ${esc(e.message)}</span>`; $("#go").disabled = true; } }
   }, 250); };
   $("#ds").onchange = () => { fillDs(); plan(); };
   $("#task").onchange = () => { fillTask(); plan(); };
   $("#form").addEventListener("input", () => { room(); plan(); });
   $$("[data-all],[data-none]").forEach(a => a.onclick = e => { e.preventDefault(); $$(`[name=${a.dataset.all || a.dataset.none}]`).forEach(i => { if (!i.disabled) i.checked = !!a.dataset.all; }); plan(); });
-  $("#four").onclick = () => {
+  const layout = () => {
     const d = cur(), sizes = Object.values(d.groups).sort((a, b) => a - b), total = sizes.length, ratio = +$("#test_ratio").value;
     const space = o => (o ? sizes.slice(0, o) : [d.samples]).reduce((t, v) => t + v - Math.max(1, Math.round(v * ratio)), 0), ten = v => Math.floor(v / 10) * 10;
     const orgs = total > 3 ? [Math.max(2, Math.round(total * .4)), Math.round(total * .7), total] : [], most = space(total);
     const pools = [...new Set([...(orgs.length ? [ten(space(orgs[0]))] : []), ten(most * 2 / 3), most])].filter(v => v > 0).sort((a, b) => a - b);
+    return {pools, orgs, cap: Math.min(150, ten(pools[0]))};
+  };
+  const asks = q => {
+    const F = fourChecks(q, OPT.strategies, Object.keys(cur().groups).length > 3);
+    $("#asks").innerHTML = `<span>能回答</span>` + F.list.map((x, i) => x ? `<button class="ask" data-fix="${i}" title="点一下自动补上：${x}"><i class="ti ti-circle-plus"></i>假设 ${i + 1}<em>${x}</em></button>` : `<span class="ask ok" title="${HYP.ask[i]}"><i class="ti ti-circle-check"></i>假设 ${i + 1}</span>`).join("");
+    $$("[data-fix]").forEach(b => b.onclick = () => {
+      const i = +b.dataset.fix, L = layout(), done = [];
+      if (q.strategies.length < 2) { DEF[q.task].strategies.forEach(s => { const e = $(`[name=strategies][value="${s}"]`); if (e) e.checked = true; }); done.push("选了常用策略"); }
+      if (i < 3 && i > 0 && new Set(q.pools).size < 2) { $("#pools").value = L.pools.join(", "); $("#n_max").value = Math.min(+$("#n_max").value || 150, L.cap); done.push(`样本池 ${L.pools.join("、")} 个`); }
+      if (i === 2 && new Set(q.origins).size < 2 && L.orgs.length) { $("#origins").value = L.orgs.join(", "); done.push(`产地 ${L.orgs.join("、")} 个`); }
+      if (i === 3 && q.semi.length < 2) { const e = $('[name=semi][value="协同训练"]') || $$("[name=semi]").find(x => x.value !== "无"); e.checked = true; done.push(`半监督选了${e.value}`); }
+      if (i !== 2 && q.repeats < F.need) { $("#repeats").value = Math.max(10, F.need); done.push(`重复 ${$("#repeats").value} 次`); }
+      tipOff(); plan(); toast("已补上：" + done.join("，"), "success");
+    });
+  };
+  $("#four").onclick = () => {
+    const {pools, orgs, cap} = layout();
     fillTask();
     $$("[name=scenarios]").forEach(i => i.checked = true);
     $$("[name=starts]").forEach(i => i.checked = i.value === "聚类");
     $("#pools").value = pools.join(", "); $("#origins").value = orgs.join(", ");
-    $("#n_max").value = Math.min(150, ten(pools[0])); $("#repeats").value = Math.max(10, +$("#repeats").value || 0);
+    $("#n_max").value = cap; $("#repeats").value = Math.max(10, +$("#repeats").value || 0);
     room(); plan();
     toast(`已填好：池式和流式、${on("strategies").length} 种策略、样本池 ${pools.join("、")} 个${orgs.length ? `、产地 ${orgs.join("、")} 个` : ""}、加与不加半监督`, "success");
   };
@@ -260,7 +277,7 @@ async function pageRuns() {
     + (rs.length ? `<div class="toolbar"><div class="find"><i class="ti ti-search"></i><input class="form-control" id="rq" placeholder="搜索名称、数据、化合物、策略" value="${esc(F.q)}"></div>${new Set(rs.map(r => r.task)).size > 1 ? `<div class="btn-group" id="rt">${["", "分类", "回归"].map(t => `<button class="btn ${F.task === t ? "active" : ""}" data-t="${t}">${t || "全部"}</button>`).join("")}</div>` : ""}<span class="note" id="rn"></span><button class="btn btn-primary ms-auto" id="cmp" disabled><i class="ti ti-git-compare"></i>比较</button></div>
       <div class="card"><div class="table-responsive"><table class="table table-vcenter card-table runs"><thead><tr><th></th><th>实验</th><th>设置</th><th>时间</th><th>状态</th><th></th></tr></thead><tbody>${rs.map(row).join("")}</tbody></table></div></div>`
       : empty("ti-chart-line", `还没有实验。<div class="mt-3"><a class="btn btn-primary" href="#new"><i class="ti ti-plus"></i>新建实验</a></div>`));
-  $$("[data-del]").forEach(b => b.onclick = () => confirm("删除这个实验和它的结果？") && guard(b, "", async () => { await api("/api/runs/" + b.dataset.del, null, "DELETE"); pageRuns(); }));
+  $$("[data-del]").forEach(b => b.onclick = async () => await ask("删除这个实验和它的结果？", "删除") && guard(b, "", async () => { await api("/api/runs/" + b.dataset.del, null, "DELETE"); pageRuns(); }));
   const sift = () => {
     let n = 0;
     $$("[data-row]").forEach(tr => { const ok = (!F.task || tr.dataset.task === F.task) && F.q.toLowerCase().split(/\s+/).every(w => tr.dataset.row.includes(w)); tr.hidden = !ok; n += ok; });
@@ -302,7 +319,7 @@ async function pageRun(id) {
       <div class="facts">${facts}</div>
       ${s.error ? `<div class="alert alert-danger"><i class="ti ti-alert-triangle"></i> ${esc(s.error)}</div>` : ""}
       ${run ? `<div class="d-flex gap-2 align-items-center"><button class="btn" id="stop"><i class="ti ti-player-stop"></i>停止</button><span class="warn"><i class="ti ti-info-circle"></i>可以先去看别的页面，进度一直显示在顶部${window.LOCAL ? "" : "；不要关闭或刷新这个网页"}</span></div>` : ""}</div>${run ? `<div class="card card-body mt-3" hidden><h2 class="sec"><i class="ti ti-activity"></i>目前的学习曲线</h2><p class="note mb-2" id="live-t"></p><div class="chart" id="live"></div></div>` : ""}`;
-    if ($("#stop")) $("#stop").onclick = e => confirm("停止这个实验？已经算完的部分不会保留。") && guard(e.currentTarget, "正在停止", async () => { await api(`/api/runs/${id}/stop`, {}); pageRun(id); });
+    if ($("#stop")) $("#stop").onclick = async () => await ask("停止这个实验？已经算完的部分不会保留。", "停止") && guard($("#stop"), "正在停止", async () => { await api(`/api/runs/${id}/stop`, {}); pageRun(id); });
     if (run) { await livePlot(id).catch(() => {}); again1(); }
     return;
   }
@@ -347,9 +364,10 @@ async function refresh() {
   const last = R.nodes.length - 1, setN = i => { i = Math.max(0, Math.min(last, i)); if (R.nodes[i] === V.n) return; V.n = R.nodes[i]; $("#n-r").value = i; $("#n-v").textContent = V.n; clearTimeout(refresh.wait); refresh.wait = setTimeout(() => refresh().catch(e => toast(e.message)), 180); };
   refresh.setN = setN;
   if ($("#n-r")) { $("#n-r").value = R.nodes.indexOf(R.n); $("#n-v").textContent = R.n; }
-  else $("#nbar").innerHTML = `<label for="n-r">比较时的标注数</label><button class="btn btn-icon" data-n="-1" title="减少"><i class="ti ti-minus"></i></button><input type="range" class="form-range" id="n-r" min="0" max="${last}" value="${R.nodes.indexOf(R.n)}"><button class="btn btn-icon" data-n="1" title="增加"><i class="ti ti-plus"></i></button><b><span id="n-v">${R.n}</span> 个</b>`;
-  $("#n-r").oninput = e => setN(+e.target.value);
-  $$("[data-n]").forEach(b => b.onclick = () => setN(+$("#n-r").value + +b.dataset.n));
+  else $("#nbar").innerHTML = `<label for="n-r">比较时的标注数</label><button class="btn btn-icon" data-n="-1" title="减少（←）"><i class="ti ti-minus"></i></button><input type="range" class="form-range" id="n-r" min="0" max="${last}" value="${R.nodes.indexOf(R.n)}"><button class="btn btn-icon" data-n="1" title="增加（→）"><i class="ti ti-plus"></i></button><button class="btn btn-icon" id="n-go" title="自动播放：标注数从少到多，看结果怎么变"><i class="ti ti-player-play"></i></button><b><span id="n-v">${R.n}</span> 个</b>`;
+  $("#n-r").oninput = e => { autoStop(); setN(+e.target.value); };
+  $("#n-go").onclick = autoGo;
+  $$("[data-n]").forEach(b => b.onclick = () => { autoStop(); setN(+$("#n-r").value + +b.dataset.n); });
   $("#info").textContent = "";
   if (!R.curves.length) $("#info").textContent = `取 ${R.origins} 个产地时，凑不够 ${R.pool} 个样品，这个组合没有计算，请换一个样本池或产地数。`;
   kpis();
@@ -388,9 +406,21 @@ const lineType = a => a.semi !== "无" ? "dashed" : a.scene === "流式" && !V.s
 const BIG = {fontSize: 15}, AX = {axisLabel: BIG, nameTextStyle: BIG};
 const THEME = {categoryAxis: AX, valueAxis: AX, legend: {textStyle: BIG}, tooltip: {textStyle: BIG}, visualMap: {textStyle: BIG}};
 function chart(id, o, file) {
-  const c = echarts.init($("#" + id), THEME);
+  const old = KEEP[id], slot = $("#" + id), {pick, ...rest} = o;
+  let c;
+  if (old) {
+    delete KEEP[id];
+    const dom = old.getDom();
+    dom.style.height = slot.style.height;
+    slot.replaceWith(dom);
+    c = old; c.resize();
+    ["click", "updateAxisPointer", "globalout", "axisareaselected"].forEach(k => c.off(k));
+    if (c.tap) c.getZr().off("click", c.tap);
+  } else c = echarts.init(slot, THEME);
+  o = rest;
+  if (pick) c.on("click", p => { const a = pick(p); if (!a) return; c.hit = Date.now(); if (id === "big") closeModal(); openArm(a); });
   c.setOption({textStyle: FONT, animationDuration: 400, grid: {left: 78, right: 28, top: 28, bottom: 110}, backgroundColor: "#fff",
-    toolbox: {right: 8, top: -4, feature: {saveAsImage: {title: "保存图片", pixelRatio: 4, name: file || C?.name || "图"}}}, legend: {show: false}, ...o});
+    toolbox: {right: 8, top: -4, itemGap: 14, feature: {...zoomTool(id, {...o, pick}, file), saveAsImage: {title: "保存图片", pixelRatio: 4, name: file || C?.name || "图"}}}, legend: {show: false}, ...o}, {notMerge: true});
   const names = [...new Set((o.series || []).map(s => s.name).filter(Boolean))];
   if (names.length > 1 || (names.length && o.legendAlways)) {
     let rows = 1, x = 0; const w = c.getWidth() - 20;
@@ -415,8 +445,9 @@ function tableHtml(t) {
     const v = t.cols[t.by].v;
     rows = [...rows].sort((a, b) => { const x = v(a), y = v(b); if (x == null || y == null) return (x == null) - (y == null); return (typeof x === "string" ? x.localeCompare(y, "zh") : x - y) * t.dir; });
   }
+  t.now = rows;
   const can = c => t.sortable && c.v;
-  return `<table class="table table-vcenter mb-0"><thead><tr>${t.cols.map((c, i) => `<th class="${c.n ? "n" : ""} ${t.by === i ? "on" : ""}" ${can(c) ? `data-sort="${i}" title="点击排序"` : ""}>${c.t}${can(c) ? `<i class="ti ${t.by === i ? (t.dir > 0 ? "ti-sort-ascending" : "ti-sort-descending") : "ti-arrows-sort"} ar"></i>` : ""}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${t.cols.map(c => `<td class="${c.n ? "n" : ""} ${c.best && c.best(r) ? "best" : ""}">${c.f(r)}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${t.cols.length}" class="text-center text-secondary py-3">当前筛选下没有结果</td></tr>`}</tbody></table>`;
+  return `<table class="table table-vcenter mb-0"><thead><tr>${t.cols.map((c, i) => `<th class="${c.n ? "n" : ""} ${t.by === i ? "on" : ""}" ${can(c) ? `data-sort="${i}" title="点击排序"` : ""}>${c.t}${can(c) ? `<i class="ti ${t.by === i ? (t.dir > 0 ? "ti-sort-ascending" : "ti-sort-descending") : "ti-arrows-sort"} ar"></i>` : ""}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr ${armOf(r) ? `class="pick"` : ""}>${t.cols.map(c => `<td class="${c.n ? "n" : ""} ${c.best && c.best(r) ? "best" : ""}">${c.f(r)}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${t.cols.length}" class="text-center text-secondary py-3">当前筛选下没有结果</td></tr>`}</tbody></table>`;
 }
 document.addEventListener("click", e => {
   const th = e.target.closest("th[data-sort]");
@@ -441,16 +472,17 @@ const VIEW = {
     const byName = {};
     cs.forEach(a => byName[label(a)] = a);
     const series = cs.flatMap((a, i) => {
-      const col = colorOf(a.strategy), nm = label(a), main = {id: "m" + i, name: nm, type: "line", showSymbol: false, symbolSize: 6, data: a.n.map((x, j) => [x, a.mean[j]]), lineStyle: {width: a.strategy === "随机" ? 2 : 2.2, type: lineType(a)}, itemStyle: {color: col}, emphasis: {focus: "series", lineStyle: {width: 3.2}}, z: 3,
+      const col = colorOf(a.strategy), nm = label(a), main = {id: "m" + i, name: nm, type: "line", triggerLineEvent: true, showSymbol: false, symbolSize: 6, data: a.n.map((x, j) => [x, a.mean[j]]), lineStyle: {width: a.strategy === "随机" ? 2 : 2.2, type: lineType(a)}, itemStyle: {color: col}, emphasis: {focus: "series", lineStyle: {width: 3.2}}, z: 3,
         markLine: i ? undefined : {silent: true, symbol: "none", lineStyle: {color: "#b3372f", type: "dashed", width: 1}, label: {fontSize: 15, formatter: "全部标注", position: "insideEndTop", color: "#b3372f"}, data: [{yAxis: R.full, lineStyle: {color: "#b3372f"}}, ...(hit > 0 ? [{xAxis: R.n, lineStyle: {color: "#8a6410", type: "solid", width: 1.2}, label: {fontSize: 15, formatter: `${R.n} 个`, position: "insideStartTop", color: "#8a6410", rotate: 0}}] : [])]}};
       if (!V.band) return [main];
       return [main, {id: "l" + i, name: nm, type: "line", stack: "b" + i, silent: true, symbol: "none", lineStyle: {opacity: 0}, data: a.n.map((x, j) => [x, a.low[j]]), z: 1},
         {id: "h" + i, name: nm, type: "line", stack: "b" + i, silent: true, symbol: "none", lineStyle: {opacity: 0}, areaStyle: {color: col, opacity: 0.13}, data: a.n.map((x, j) => [x, a.high[j] - a.low[j]]), z: 1}];
     });
-    const c = chart("c1", {tooltip: {...tip, formatter: ps => `标注 ${ps[0].value[0]} 个<br>` + ps.filter(p => String(p.seriesId).startsWith("m")).sort((a, b) => (b.value[1] - a.value[1]) * (R.higher ? 1 : -1)).map(p => { const a = byName[p.seriesName], i = a.n.indexOf(p.value[0]); return `${p.marker}${esc(p.seriesName)} <b>${fmt(p.value[1])}</b> <span style="color:#888">（${fmt(a.low[i])}–${fmt(a.high[i])}）</span>`; }).join("<br>")},
+    const c = chart("c1", {pick: p => armOf(byName[p.seriesName]), tooltip: {...tip, formatter: ps => `标注 ${ps[0].value[0]} 个<br>` + ps.filter(p => String(p.seriesId).startsWith("m")).sort((a, b) => (b.value[1] - a.value[1]) * (R.higher ? 1 : -1)).map(p => { const a = byName[p.seriesName], i = a.n.indexOf(p.value[0]); return `${p.marker}${esc(p.seriesName)} <b>${fmt(p.value[1])}</b> <span style="color:#888">（${fmt(a.low[i])}–${fmt(a.high[i])}）</span>`; }).join("<br>")},
       xAxis: axis("标注数", {type: "value", min: R.nodes[0], max: R.nodes.at(-1)}), yAxis: yaxis(R.metric), series,
       ...(cs.length ? {} : {title: {text: "当前筛选下没有结果", left: "center", top: "middle", textStyle: {fontSize: 14, color: "#888"}}})});
-    c.getZr().on("click", e => {
+    c.getZr().on("click", c.tap = e => {
+      if (Date.now() - (c.hit || 0) < 60) return;
       const p = [e.offsetX, e.offsetY];
       if (!c.containPixel("grid", p)) return;
       const x = c.convertFromPixel({seriesIndex: 0}, p)[0];
@@ -467,7 +499,7 @@ const VIEW = {
       <h2 class="sec mt-5"><i class="ti ti-table"></i>标注 ${R.n} 个时的比较</h2>` + table([...armCols,
       {t: R.metric, n: 1, f: r => fmt(r.at), best: r => r.at != null && r.at === top, v: r => r.at}, {t: "标准差", n: 1, f: r => fmt(r.sd), v: r => r.sd}, {t: "比随机好", n: 1, f: r => signed(r.diff), v: r => r.diff}, ...statCols,
       {t: "曲线平均值", n: 1, f: r => fmt(r.area), v: r => r.area}, {t: "达到目标所需标注数", n: 1, f: r => r.reach ?? "未达到", v: r => r.reach}, {t: "比随机少标注", n: 1, f: r => r.saved ?? "—", v: r => r.saved}], rows);
-    chart("c2", {grid: {left: 10, right: 56, top: 8, bottom: 30, containLabel: true}, tooltip: {trigger: "axis", axisPointer: {type: "shadow"}, formatter: ps => { const r = bars[ps[0].dataIndex]; return `${esc(label(r))}<br>达到目标需标注 <b>${r.reach}</b> 个${r.saved != null ? `，比随机少 ${r.saved} 个` : ""}${r.p_adj != null ? `<br>校正后 p 值 ${pval(r.p_adj)}` : ""}`; }},
+    chart("c2", {pick: p => armOf(bars[p.dataIndex]), grid: {left: 10, right: 56, top: 8, bottom: 30, containLabel: true}, tooltip: {trigger: "axis", axisPointer: {type: "shadow"}, formatter: ps => { const r = bars[ps[0].dataIndex]; return `${esc(label(r))}<br>达到目标需标注 <b>${r.reach}</b> 个${r.saved != null ? `，比随机少 ${r.saved} 个` : ""}${r.p_adj != null ? `<br>校正后 p 值 ${pval(r.p_adj)}` : ""}`; }},
       xAxis: {type: "value", name: "标注数", nameLocation: "middle", nameGap: 24, axisLabel: {color: "#333"}, splitLine: {lineStyle: {color: "#f0f2f5"}}}, yAxis: {type: "category", inverse: true, data: bars.map(label), axisTick: {show: false}, axisLabel: {color: "#333"}},
       series: [{type: "bar", barMaxWidth: 26, label: {show: true, position: "right", color: "#333", fontSize: 15}, itemStyle: {borderRadius: [0, 4, 4, 0]},
         data: bars.map(r => ({value: r.reach, itemStyle: {color: r.strategy === "随机" ? "#a3aab3" : sigOf(r) ? "#1f5f8b" : "#8fb6d1"}}))}],
@@ -481,7 +513,7 @@ const VIEW = {
       if (xs.length < 2) continue;
       const show = rows.filter(shownSemi), arms = [...new Set(show.map(label))], tx = xs.map(x => x || "全部");
       for (const [c, f, yn] of [["a", "value", R.metric], ["b", "diff", M() + "比随机好"]])
-        chart(k + c, {tooltip: tip, xAxis: axis(nm, {type: "category", data: tx}), yAxis: yaxis(yn), series: arms.map(a => { const s = show.filter(r => label(r) === a); return {name: a, type: "line", symbolSize: 7, emphasis: {focus: "series"}, data: xs.map(x => s.find(r => r.x === x)?.[f] ?? null), itemStyle: {color: colorOf(s[0].strategy)}, lineStyle: {type: lineType(s[0])}}; })});
+        chart(k + c, {pick: p => armOf(show.find(r => label(r) === p.seriesName)), tooltip: tip, xAxis: axis(nm, {type: "category", data: tx}), yAxis: yaxis(yn), series: arms.map(a => { const s = show.filter(r => label(r) === a); return {name: a, type: "line", symbolSize: 7, emphasis: {focus: "series"}, data: xs.map(x => s.find(r => r.x === x)?.[f] ?? null), itemStyle: {color: colorOf(s[0].strategy)}, lineStyle: {type: lineType(s[0])}}; })});
     }
   },
   combo(v) {
@@ -497,7 +529,7 @@ const VIEW = {
     v.innerHTML = `<h2 class="sec"><i class="ti ti-layout-grid"></i>标注 ${R.n} 个时各种组合的${M()}</h2><div class="chart" style="height:${150 + strat.length * 46}px" id="c4"></div>` + (pool.length > 2 ? `<h2 class="sec mt-5"><i class="ti ti-filter"></i>框选组合<span class="tag">在竖轴上拖动选范围，点竖轴取消</span></h2><div class="chart" style="height:420px" id="c7"></div>` : "") + `<div id="rank">${rankTable(rank.slice(0, 10), rank.length > 10 ? "最好的 10 种组合" : "组合排名")}</div>`;
     if (pool.length > 2) parallelPlot("c7", rank, on => { $("#rank").innerHTML = on ? rankTable(on, `选中的 ${on.length} 种组合`) : rankTable(rank.slice(0, 10), rank.length > 10 ? "最好的 10 种组合" : "组合排名"); });
     const lo = Math.min(...val), hi = Math.max(...val);
-    chart("c4", {grid: {left: 230, right: 100, top: 12, bottom: 74}, tooltip: {formatter: p => `${esc(stratName(strat[p.value[1]]))}<br>${esc(name(cols[p.value[0]]).replaceAll("\n", "，"))}<br><b>${fmt(p.value[2])}</b>`},
+    chart("c4", {pick: p => { const x = cols[p.value[0]]; return {strategy: strat[p.value[1]], scene: x[0], start: x[1], semi: x[2]}; }, grid: {left: 230, right: 100, top: 12, bottom: 74}, tooltip: {formatter: p => `${esc(stratName(strat[p.value[1]]))}<br>${esc(name(cols[p.value[0]]).replaceAll("\n", "，"))}<br><b>${fmt(p.value[2])}</b>`},
       xAxis: {type: "category", data: cols.map(name), axisTick: {show: false}, axisLabel: {interval: 0, color: "#333", lineHeight: 21}}, yAxis: {type: "category", data: strat.map(stratName), inverse: true, axisTick: {show: false}, axisLabel: {color: "#333"}},
       visualMap: {min: lo, max: hi, right: 8, top: "middle", precision: 3, calculable: false, inRange: {color: R.higher ? ["#f3f7fa", "#9cc3dc", "#1f5f8b"] : ["#1f5f8b", "#9cc3dc", "#f3f7fa"]}},
       series: [{type: "heatmap", itemStyle: {borderColor: "#fff", borderWidth: 2, borderRadius: 4}, emphasis: {itemStyle: {borderColor: "#c69214", borderWidth: 2}}, data: data.map(d => { const t = (d[2] - lo) / (hi - lo || 1), dark = (R.higher ? t : 1 - t) > .65; return {value: d, label: {show: true, fontSize: 16, color: dark ? "#fff" : "#222", fontWeight: d[2] === best ? 700 : 400, formatter: fmt(d[2])}}; })}]});
@@ -511,13 +543,13 @@ const VIEW = {
       + (st.length ? `<h2 class="sec mt-4"><i class="ti ti-player-play"></i>冷启动</h2>` + table([...armCols.slice(0, 3), {t: `只有起始样品（${R.nodes[0]} 个）时比随机起始高`, n: 1, f: r => signed(r.first?.diff), v: r => r.first?.diff}, {t: `标注 ${R.n} 个时比随机起始高`, n: 1, f: r => signed(r.now?.diff), v: r => r.now?.diff}], st) : "");
     if (!rows.length) return;
     const many = new Set(rows.map(a => a.semi)).size > 1, nm = a => label({...a}), ty = a => many ? ["solid", "dashed", "dotted"][C.semi.filter(x => x !== "无").indexOf(a.semi) % 3] : "solid";
-    const line = f => rows.map(a => ({name: nm(a), type: "line", showSymbol: false, emphasis: {focus: "series"}, data: a.n.map((x, i) => [x, a[f][i] ?? null]), itemStyle: {color: colorOf(a.strategy)}, lineStyle: {type: ty(a)}}));
-    chart("c5", {tooltip: tip, xAxis: axis("标注数", {type: "value", min: R.nodes[0], max: R.nodes.at(-1)}), yAxis: yaxis(M() + "比不加半监督高"), series: line("gain").map((s, i) => i ? s : {...s, markLine: {silent: true, symbol: "none", label: {show: false}, data: [{yAxis: 0}], lineStyle: {color: "#999", type: "dashed"}}})});
-    chart("c6", {tooltip: tip, xAxis: axis("标注数", {type: "value", min: R.nodes[0], max: R.nodes.at(-1)}), yAxis: yaxis(cls ? "自动标签正确率" : "自动标签误差"), series: line("quality")});
+    const line = f => rows.map(a => ({name: nm(a), type: "line", triggerLineEvent: true, showSymbol: false, emphasis: {focus: "series"}, data: a.n.map((x, i) => [x, a[f][i] ?? null]), itemStyle: {color: colorOf(a.strategy)}, lineStyle: {type: ty(a)}}));
+    chart("c5", {pick: p => armOf(rows[p.seriesIndex]), tooltip: tip, xAxis: axis("标注数", {type: "value", min: R.nodes[0], max: R.nodes.at(-1)}), yAxis: yaxis(M() + "比不加半监督高"), series: line("gain").map((s, i) => i ? s : {...s, markLine: {silent: true, symbol: "none", label: {show: false}, data: [{yAxis: 0}], lineStyle: {color: "#999", type: "dashed"}}})});
+    chart("c6", {pick: p => armOf(rows[p.seriesIndex]), tooltip: tip, xAxis: axis("标注数", {type: "value", min: R.nodes[0], max: R.nodes.at(-1)}), yAxis: yaxis(cls ? "自动标签正确率" : "自动标签误差"), series: line("quality")});
   }
 };
 function saveView() {
-  const {keys, ...keep} = V;
+  const {keys, focus, ...keep} = V;
   try { sessionStorage.setItem("view:" + V.id, JSON.stringify(keep)); } catch { }
 }
 function draw() {
@@ -536,9 +568,15 @@ function draw() {
     draw.last = s; draw.time = Date.now();
     draw();
   });
-  charts.forEach(c => c.dispose()); charts = []; TB = [];
+  const same = draw.at === V.id + V.tab && V.tab !== "play";
+  draw.at = V.id + V.tab;
+  charts.forEach(c => { const d = c.getDom(); if ((same || $("#side")?.contains(d)) && d.isConnected && d.id !== "big" && d.id !== "c7") KEEP[d.id] = c; else c.dispose(); });
+  charts = []; TB = [];
+  if (V.tab === "play") autoStop();
   $$("[data-tab]").forEach(a => { const on = a.dataset.tab === V.tab; a.classList.toggle("active", on); a.setAttribute("aria-selected", on); });
   VIEW[V.tab]($("#view"));
+  paintSide();
+  dropKeep();
 }
 
 /* 方法说明 */
@@ -550,7 +588,7 @@ function pageHelp() {
   <h2 class="sec"><i class="ti ti-target"></i>采样策略</h2>${table([{t: "类别", f: r => r.kind}, {t: "策略", f: r => `<b>${esc(r.name)}</b>`}, {t: "适用任务", f: r => r.tasks.replace(" ", "、")}, {t: "流式", f: r => r.stream ? "可以" : "不可以"}, {t: "做法", f: r => esc(r.desc)}], OPT.strategies, false)}
   <p class="note mt-2">委员会由固定的三个模型组成：分类为 ${OPT.committee.分类.join("、")}，回归为 ${OPT.committee.回归.join("、")}。</p>
   <h2 class="sec"><i class="ti ti-checks"></i>协同学习策略</h2><p>${Object.entries(OPT.starts).map(([k, v]) => `<b>${k}起始</b>：${v}`).join("<br>")}</p><p>${OPT.semi.filter(s => s.id !== "无").map(s => `<b>${s.id}</b>（${s.tasks.replace(" ", "、")}）：${esc(s.desc)}`).join("<br>")}</p>
-  <h2 class="sec"><i class="ti ti-chart-bar"></i>结果怎么看</h2><p><b>四个假设</b>：按假设列出结论、图和数据表，数据表点“查看数据表”展开。假设 2 先算每种方法比随机好多少，再检验样本池变大后这个差距是否变大。样本池不含测试集：共 600 个样品、测试集占 20% 时样本池是 480 个，共 400 个样品时是 320 个。<br><b>学习曲线</b>：横轴是已标注的样品数，纵轴是测试集上的成绩，曲线越早升高越好。<br><b>与随机对比</b>：同样标注数下比随机好多少，以及达到目标成绩要标注多少个。p 值用 Wilcoxon 符号秩检验，并在同组策略之间做 Holm 校正。<br><b>样本池与产地数</b>：样本池大小或产地数变化时，主动学习的优势怎么变。<br><b>组合比较</b>：各种场景、起始和半监督组合放在一起比较。<br><b>半监督与冷启动</b>：加半监督、换起始选样各带来多少提高。<br><b>挑样过程</b>：一轮一轮回放两种方法各挑了哪些样品，可以看出方法之间差在哪里。<br><b>比较实验</b>：在实验列表里勾选两个以上的实验，可以把曲线、结果和设置放在一起看。</p>
+  <h2 class="sec"><i class="ti ti-chart-bar"></i>结果怎么看</h2><p><b>四个假设</b>：按假设列出结论、图和数据表，数据表点“查看数据表”展开。假设 2 先算每种方法比随机好多少，再检验样本池变大后这个差距是否变大。样本池不含测试集：共 600 个样品、测试集占 20% 时样本池是 480 个，共 400 个样品时是 320 个。<br><b>学习曲线</b>：横轴是已标注的样品数，纵轴是测试集上的成绩，曲线越早升高越好。<br><b>与随机对比</b>：同样标注数下比随机好多少，以及达到目标成绩要标注多少个。p 值用 Wilcoxon 符号秩检验，并在同组策略之间做 Holm 校正。<br><b>样本池与产地数</b>：样本池大小或产地数变化时，主动学习的优势怎么变。<br><b>组合比较</b>：各种场景、起始和半监督组合放在一起比较。<br><b>半监督与冷启动</b>：加半监督、换起始选样各带来多少提高。<br><b>挑样过程</b>：一轮一轮回放两种方法各挑了哪些样品，可以看出方法之间差在哪里。<br><b>方法详情</b>：点图上的柱子、线、格子，或者点表格里的一行，右边会打开这种方法的详细结果。<br><b>快捷键</b>：在结果页，← → 改变标注数，数字键 1 到 7 切换标签页，Esc 关闭详情。图右上角可以放大和保存。<br><b>比较实验</b>：在实验列表里勾选两个以上的实验，可以把曲线、结果和设置放在一起看。</p>
   <h2 class="sec"><i class="ti ti-scale"></i>结论和 p 值</h2><p>“支持”指全部方法都显著更好；“部分支持”指一部分方法显著更好，没有方法显著变差；“结果不一致”指有的显著更好，有的显著变差；“未得到支持”指没有方法显著更好。<br>每种方法与相同场景、相同起始样品、不加半监督的随机挑样比较，p 值用 Wilcoxon 符号秩检验。同时比较多种策略容易碰巧出现小 p 值，所以在场景、起始、半监督都相同的策略之间做了 Holm 校正，校正后小于 0.05 为显著；“与第二名比的 p 值”没有校正。<br>组合很多时，排在前面的几种差别可能只是偶然，请结合标准差和 p 值判断。“挑样过程”只画一次重复，成绩波动比平均曲线大，不能用来下结论。</p>
   <h2 class="sec"><i class="ti ti-book"></i>开源来源</h2><p class="mb-0">界面使用 Tabler（MIT 许可），图表使用 Apache ECharts（Apache-2.0 许可），典型聚类、不确定性分数、投票熵和流式预算控制使用 scikit-activeml（BSD-3-Clause 许可），模型使用 scikit-learn（BSD-3-Clause 许可）。</p></div></div>`;
   const hs = $$(".help h2.sec"), toc = $("#toc");
@@ -576,8 +614,8 @@ function env(text, kind) { $("#env").className = "env " + (kind || ""); $("#env"
 async function route() {
   visit++;
   clearTimeout(timer); clearInterval(playTimer); playTimer = null;
-  closeModal();
-  charts.forEach(c => c.dispose()); charts = []; TB = [];
+  closeModal(); closeArm(); autoStop(); tipOff(); $("#ask")?.remove(); $("#jobcard")?.remove();
+  charts.forEach(c => c.dispose()); charts = []; TB = []; draw.at = "";
   const [p, id, from] = (location.hash.slice(1) || "data").split("/");
   $$("#nav a").forEach(a => a.classList.toggle("active", a.hash === "#" + (["run", "cmp"].includes(p) ? "runs" : p)));
   seen(id);
