@@ -31,7 +31,7 @@ const WEB = (() => {
     if (!el) {
       el = document.createElement("div");
       el.id = "boot";
-      el.innerHTML = `<div class="card"><div class="d-flex align-items-center gap-2"><div class="spinner-border spinner-border-sm text-primary"></div><b>正在准备计算环境</b><span class="ms-auto note" id="boot-s"></span></div><ol id="boot-l"></ol><div class="progress mb-2" style="height:6px"><div class="progress-bar" id="boot-p" style="width:0"></div></div><div class="note" id="boot-t"></div><div class="note mt-2">第一次打开要下载约 40 MB，之后会缓存在浏览器里，再打开只要几秒。数据只在这台电脑的浏览器里计算，不会上传。</div></div>`;
+      el.innerHTML = `<div class="card"><div class="d-flex align-items-center gap-2"><div class="spinner-border spinner-border-sm text-primary"></div><b>正在准备计算环境</b><span class="ms-auto note" id="boot-s"></span></div><ol id="boot-l"></ol><div class="progress mb-2" style="height:6px"><div class="progress-bar" id="boot-p" style="width:0"></div></div><div class="note" id="boot-t"></div><div class="note mt-2">第一次打开要下载约 40 MB，之后只要几秒。</div></div>`;
       document.body.append(el);
       tick = setInterval(() => { const s = document.getElementById("boot-s"); if (s) s.textContent = `${Math.round((Date.now() - t0) / 1000)} 秒`; }, 1000);
     }
