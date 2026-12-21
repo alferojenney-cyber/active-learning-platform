@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent
-DATASETS = ROOT / "datasets"
+DATASETS = Path(os.environ.get("DATA_DIR") or ROOT) / "datasets"
 
 
 def sheets(path):

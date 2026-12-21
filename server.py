@@ -36,7 +36,9 @@ def stop(key):
 
 
 service.HOST.update(launch=launch, stop=stop, alive=lambda key: key in PROCS and PROCS[key].poll() is None)
-service.setup()
+if os.environ.get("CPUS"):
+    service.HOST["cpu"] = int(os.environ["CPUS"])
+service.setup(os.environ.get("DATA_DIR"))
 
 
 @app.errorhandler(Exception)
@@ -90,7 +92,8 @@ if __name__ == "__main__":
     from waitress import serve
 
     port = free_port(int(os.environ.get("PORT", 8600)))
+    host = os.environ.get("HOST", "127.0.0.1")
     if os.environ.get("NO_BROWSER") is None:
         threading.Timer(1.5, webbrowser.open, [f"http://127.0.0.1:{port}"]).start()
     print(f"平台已启动：http://127.0.0.1:{port}  （关闭本窗口即停止）", flush=True)
-    serve(app, host="127.0.0.1", port=port, threads=8)
+    serve(app, host=host, port=port, threads=8)
